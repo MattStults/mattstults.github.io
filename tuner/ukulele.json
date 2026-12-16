@@ -1,0 +1,6 @@
+{"name": "Ukulele", "strings": [
+  {"name": "G", "hz": 391.9954}, {"name": "C", "hz": 261.6256},
+  {"name": "E", "hz": 329.6276}, {"name": "A", "hz": 440.0}],
+ "heads": [
+  {"name": "Ukulele (2+2)", "shape": "crown", "left": [0, 1], "right": [3, 2]},
+  {"name": "Ukulele (4-in-line)", "shape": "inline", "left": [0, 1, 2, 3], "right": []}]}

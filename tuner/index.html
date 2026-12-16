@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,viewport-fit=cover">
+<meta name="theme-color" content="#0f141c"><title>Tuner (alpha)</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{color-scheme:dark;--bg:#0f141c;--panel:#1d2833;--edge:#4a5a69;--line:#c9d1d9;--dim:#7d8894;--text:#f2f5f8;--flat:#f5a94a;--sharp:#ff6b63;--good:#5fe08f;--ask:#a9b8ff}
+*{box-sizing:border-box}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif;padding:14px 12px}
+button,select{font:inherit;color:var(--text);background:var(--panel);border:1.5px solid var(--edge);border-radius:999px;padding:.6em 1.2em}
+button:focus-visible,select:focus-visible{outline:3px solid #8fc7ff;outline-offset:2px}
+#start{background:var(--good);border-color:var(--good);color:#08240f;font-weight:650;padding:.8em 2em}
+#start:disabled{opacity:.6}
+[hidden]{display:none!important}
+@supports (appearance:base-select){#instrument,#instrument::picker(select){appearance:base-select}
+#instrument::picker(select){background:var(--panel);border:1.5px solid var(--edge);border-radius:14px;margin-top:8px;padding:0}
+#instrument option{padding:.75em 1.1em;border-bottom:1px solid #33414e;color:var(--text)}#instrument option:last-child{border:0}#instrument option::checkmark{order:1;margin-left:auto;color:#8fc7ff}}
+#picture{flex:1 1 0;min-height:360px;width:100%;max-width:30em;margin-top:6px;touch-action:manipulation}
+#caption{min-height:2.8em;margin:8px 0;font-size:1.2em;font-weight:600;text-align:center;max-width:24em;text-wrap:balance}
+#practice{width:100%;max-width:26em;text-align:center}#practice input{width:100%}
+.quiet{color:var(--dim);font-size:13px;max-width:100%;text-align:center}.quiet a{color:inherit}.quiet pre{white-space:pre-wrap;text-align:left;overflow-wrap:anywhere}
+#advice{min-height:1.4em;margin:12px 0 0;color:#c3ccd5;text-align:center;transition:opacity .15s}#advice.faded{opacity:.6;transition:opacity .9s}
+/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */
+@property --now{syntax:'<color>';inherits:true;initial-value:#c9d1d9}
+@property --glow{syntax:'<length>';inherits:true;initial-value:0px}
+#picture{--now:#c9d1d9;--glow:0px;transition:--now .9s ease-out,--glow .9s ease-out}
+#picture.live{--glow:6px;transition:--now .15s,--glow .15s}
+#picture.flat{--now:#f5a94a}#picture.sharp{--now:#ff6b63}#picture.inTune{--now:#5fe08f}#picture.checkPeg{--now:#a9b8ff;--glow:6px}
+.outline,.nut,.fret,.string,.knob,.post,.ring{fill:none;stroke:var(--line);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nut{fill:var(--bg)}.fret{stroke:var(--dim);stroke-width:1.5}.dot{fill:var(--dim)}
+.string{stroke:var(--dim);stroke-width:1.5}.string.chosen{stroke:var(--now);stroke-width:4.5}
+.post{stroke:var(--dim);fill:var(--bg)}.knob{fill:var(--bg)}.ring{stroke:none}.tap{fill:transparent}
+.peg{cursor:pointer;outline:none}.peg:focus-visible .ring{stroke:#8fc7ff}
+.peg.chosen .knob,.peg.chosen .post,.peg.chosen .ring{stroke:var(--now)}.peg.chosen .inner{fill:var(--now)}
+.peg.chosen .knob{fill:none}
+.peg.chosen .ring{fill:color-mix(in srgb,var(--now) 22%,transparent)}
+.chosen{filter:drop-shadow(0 0 var(--glow) var(--now))}
+.suspected .knob,.suspected .post,.peg.suspected .ring{stroke:var(--text)}.peg.suspected .ring{stroke-dasharray:5 5}.string.suspected{stroke:var(--text);stroke-width:3;stroke-dasharray:7 6}
+.checkPeg .peg.chosen .ring{stroke-width:5}.checkPeg .string.chosen{stroke-width:3}
+.number{font:600 13px system-ui,sans-serif;fill:#aab4be}.tick{display:none;fill:none;stroke:#08240f;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.peg.chosen .number{fill:var(--now)}
+/* Finished: filled green, with a tick on the post. */
+.peg.done .knob{fill:#5fb88a;stroke:#5fb88a;filter:drop-shadow(0 0 4px #2f8a5c)}.peg.done .number{fill:#08240f}.peg.done .inner{fill:#5fb88a;stroke:#5fb88a;r:7px}.peg.done .tick{display:inline}
+/* The string being tuned: ringed while it sounds, dashed while it's quiet. */
+.peg.chosen .ring{opacity:0;transition:opacity .9s}.live .peg.chosen .ring,.checkPeg .peg.chosen .ring{opacity:1;transition:opacity .15s}
+#picture:not(.live):not(.checkPeg) .peg.chosen:not(.done) .knob{stroke-dasharray:3.5 3.5}
+.string.chosen{stroke-width:3;transition:stroke-width .9s}.live .string.chosen{stroke-width:4.5;transition:stroke-width .15s}
+.tag rect{fill:#26323e;stroke:none}.tag text{font-size:9.5px;letter-spacing:.04em;fill:#b7c1cb;stroke:none;font-weight:600}.tag{transition:opacity .4s .6s}.live .tag{opacity:0;transition:none}.gauge:not(.read) .tag{display:none}
+.gauge text{font-family:system-ui,sans-serif}.gauge{opacity:0;transition:opacity .3s}.gauge.here{opacity:1}
+.now,.old{stroke-linecap:round;stroke-linejoin:round}
+.now{opacity:0;transition:opacity .9s ease-out;fill:none;stroke:var(--now);stroke-width:2;filter:drop-shadow(0 0 var(--glow) var(--now))}
+.old{opacity:1;transition:opacity .9s ease-out;fill:none;stroke:#8b97a3;stroke-width:1.3;stroke-dasharray:4 4}
+.live .gauge.here .now{opacity:1;transition:opacity .15s}.live .gauge.here .old{opacity:0;transition:opacity .15s}
+.now .arc{stroke-width:7}.now .needle{fill:var(--now)}.now text{fill:var(--now);stroke:none}
+.needle{transition:transform .12s linear}.gauge:not(.read) .needle,.gauge:not(.read) .reading{display:none}
+.note{font-size:20px;font-weight:650}.octave{font-size:13px}.reading{font-size:12px;font-weight:700}
+.old .reading{fill:#aab4be;stroke:none;font-weight:500;transition:opacity .4s .6s}.live .old .reading{opacity:0;transition:none}.pill{fill:color-mix(in srgb,var(--now) 22%,var(--bg));stroke-width:1.5}
+.waves{stroke-width:1.6;animation:ring 1s ease-in-out infinite alternate}@keyframes ring{from{opacity:.25}to{opacity:.9}}
+@media (prefers-reduced-motion:reduce){.waves{animation:none}.needle{transition:none}}
+</style></head><body>
+<select id="instrument" aria-label="Instrument"></select>
+<p id="advice"></p>
+<svg id="picture" role="group" aria-label="Tuning head"></svg>
+<p id="caption" role="status"></p>
+<button id="again" hidden>Start over</button>
+<button id="start" disabled>Loading…</button>
+<div id="practice" hidden><label><span id="cents-value">-20 cents</span>
+<input id="cents" type="range" min="-600" max="600" value="-20"></label><button id="pluck">Pluck</button></div>
+<p class="quiet">Sound stays on this device. <a href="licenses.txt">Licenses</a></p>
+<details id="diagnostics" class="quiet" hidden><summary>Diagnostics</summary><button id="save">Save last 30 seconds of sound</button><pre id="raw"></pre><pre id="about"></pre></details>
+<script type="module" src="main.js"></script></body></html>

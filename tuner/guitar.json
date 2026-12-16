@@ -1,0 +1,6 @@
+{"name": "Guitar", "strings": [
+  {"name": "low E", "hz": 82.4069}, {"name": "A", "hz": 110.0}, {"name": "D", "hz": 146.8324},
+  {"name": "G", "hz": 195.9977}, {"name": "B", "hz": 246.9417}, {"name": "high E", "hz": 329.6276}],
+ "heads": [
+  {"name": "Acoustic Guitar (3+3)", "shape": "open", "left": [0, 1, 2], "right": [5, 4, 3]},
+  {"name": "Electric Guitar (6-in-line)", "shape": "inline", "left": [0, 1, 2, 3, 4, 5], "right": []}]}
