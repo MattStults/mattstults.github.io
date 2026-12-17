@@ -3,28 +3,30 @@
 <meta name="theme-color" content="#0f141c"><title>Tuner (alpha)</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
 <style>
-:root{color-scheme:dark;--bg:#0f141c;--panel:#1d2833;--edge:#4a5a69;--line:#c9d1d9;--dim:#7d8894;--text:#f2f5f8;--flat:#f5a94a;--sharp:#ff6b63;--good:#5fe08f;--ask:#a9b8ff}
+/* Colours, type, glow and corners come from src/shared/themes.ts. The one here is for before that has loaded. */
+:root{color-scheme:dark;background:var(--texture,none),var(--back,#0f141c)}
+body::after{content:'';position:fixed;inset:0;pointer-events:none;background:var(--film)}
 *{box-sizing:border-box}
-body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;background:var(--bg);color:var(--text);font:16px system-ui,sans-serif;padding:14px 12px}
-button,select{font:inherit;color:var(--text);background:var(--panel);border:1.5px solid var(--edge);border-radius:999px;padding:.6em 1.2em}
-button:focus-visible,select:focus-visible{outline:3px solid #8fc7ff;outline-offset:2px}
-#start{background:var(--good);border-color:var(--good);color:#08240f;font-weight:650;padding:.8em 2em}
+body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;color:var(--ink);font:16px var(--smallFont);padding:14px 12px}
+button,select{font:inherit;color:var(--ink);background:var(--panel);border:1.5px solid var(--edge);border-radius:var(--pressRound);padding:.6em 1.2em}
+button:focus-visible,select:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+#start{background:var(--accent);border-color:var(--accent);color:var(--goodInk);font-weight:650;padding:.8em 2em}
 #start:disabled{opacity:.6}
 [hidden]{display:none!important}
 @supports (appearance:base-select){#instrument,#instrument::picker(select){appearance:base-select}
-#instrument::picker(select){background:var(--panel);border:1.5px solid var(--edge);border-radius:14px;margin-top:8px;padding:0}
-#instrument option{padding:.75em 1.1em;border-bottom:1px solid #33414e;color:var(--text)}#instrument option:last-child{border:0}#instrument option::checkmark{order:1;margin-left:auto;color:#8fc7ff}}
+#instrument::picker(select){background:var(--panel);border:1.5px solid var(--edge);border-radius:var(--round);margin-top:8px;padding:0}
+#instrument option{padding:.75em 1.1em;border-bottom:1px solid color-mix(in srgb,var(--edge),var(--panel));color:var(--ink)}#instrument option:last-child{border:0}#instrument option::checkmark{order:1;margin-left:auto;color:var(--focus)}}
 #app{display:contents}#app>.loading{margin:auto}
 #caption{min-height:2.8em;margin:8px 0;font-size:1.2em;font-weight:600;text-align:center;max-width:24em;text-wrap:balance}
 #practice{width:100%;max-width:26em;text-align:center}#practice input{width:100%}
-.quiet{color:var(--dim);font-size:13px;max-width:100%;text-align:center}.quiet a{color:inherit}.quiet pre{white-space:pre-wrap;text-align:left;overflow-wrap:anywhere}
+.quiet{color:var(--quiet);font-size:13px;max-width:100%;text-align:center}.quiet a{color:inherit}.quiet pre{white-space:pre-wrap;text-align:left;overflow-wrap:anywhere}
 #gear{background:none;border:0;border-radius:8px;color:inherit;padding:12px;margin:-12px -4px;vertical-align:middle;line-height:0}
-#settings{width:min(100%,26em);max-width:none;margin:auto auto 0;padding:0;border:1.5px solid #4a5a69;border-bottom:0;border-radius:18px 18px 0 0;background:#1d2833;color:#f2f5f8;font:16px system-ui,sans-serif}
-#settings::backdrop{background:#0006}#settings form{padding:18px 20px 22px}#settings h2{font-size:1.2em;margin:0 0 10px}
-#settings fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:0 12px}#settings legend{padding:0;color:#aab5bf}
-#settings label{display:flex;align-items:center;gap:10px;min-height:46px}#settings input{width:22px;height:22px;margin:0;accent-color:#8fc7ff}
-#settings form>div{display:flex;justify-content:space-between;align-items:center;margin-top:14px}#settings a{color:#aab5bf;padding:12px 0}
-#settings button{font:inherit;color:#0f141c;background:#f2f5f8;border:0;border-radius:999px;min-height:46px;padding:0 26px;text-transform:none;letter-spacing:normal}
+#settings{width:min(100%,26em);max-width:none;margin:auto auto 0;padding:0;border:1.5px solid var(--edge);border-bottom:0;border-radius:calc(var(--round) + 4px) calc(var(--round) + 4px) 0 0;background:var(--panel);color:var(--ink);font:16px var(--smallFont)}
+#settings::backdrop{background:color-mix(in srgb,var(--shadow) 40%,transparent)}#settings form{padding:18px 20px 22px}#settings h2{font-size:1.2em;margin:0 0 10px}
+#settings fieldset{border:0;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:0 12px}#settings legend{padding:0;color:var(--soft)}
+#settings label{display:flex;align-items:center;gap:10px;min-height:46px}#settings input{width:22px;height:22px;margin:0;accent-color:var(--focus)}
+#settings form>div{display:flex;justify-content:space-between;align-items:center;margin-top:14px}#settings a{color:var(--soft);padding:12px 0}
+#settings button{font:inherit;color:var(--back);background:var(--ink);border:0;border-radius:var(--pressRound);min-height:46px;padding:0 26px;text-transform:none;letter-spacing:normal}
 </style></head><body>
 <main id="app"><button id="start" class="loading" disabled>Loading…</button></main>
 <div id="practice" hidden><label><span id="cents-value">-20 cents</span>
@@ -33,4 +35,4 @@ button:focus-visible,select:focus-visible{outline:3px solid #8fc7ff;outline-offs
 <dialog id="settings" aria-labelledby="settings-title"><form method="dialog"><h2 id="settings-title">Settings</h2>
 <fieldset><legend>Look</legend></fieldset><div><a href="licenses.txt">Licenses</a><button>Done</button></div></form></dialog>
 <details id="diagnostics" class="quiet" hidden><summary>Diagnostics</summary><button id="save">Save last 30 seconds of sound</button><pre id="raw"></pre><pre id="about"></pre></details>
-<script type="module" src="main-c845137f85.js"></script></body></html>
+<script type="module" src="main-fad0cf254b.js"></script></body></html>
