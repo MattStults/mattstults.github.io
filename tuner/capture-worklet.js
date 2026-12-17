@@ -1,4 +1,4 @@
-// src/capture-worklet.ts
+// src/shared/capture-worklet.ts
 var Capture = class extends AudioWorkletProcessor {
   process(inputs) {
     const sound = inputs[0]?.[0];
