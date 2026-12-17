@@ -31,7 +31,7 @@ var ukulele_default = {
 };
 
 // src/shared/settings.ts
-function addSettings(gear, sheet, looks, current, use) {
+function addSettings(gear, sheet, looks, current, use2) {
   const list = sheet.querySelector("fieldset");
   for (const look2 of looks) {
     const label = document.createElement("label"), choice = document.createElement("input");
@@ -39,7 +39,7 @@ function addSettings(gear, sheet, looks, current, use) {
     choice.name = "look";
     choice.value = look2;
     choice.checked = look2 === current;
-    choice.onchange = () => use(look2);
+    choice.onchange = () => use2(look2);
     label.append(choice, look2[0].toUpperCase() + look2.slice(1));
     list.append(label);
   }
@@ -113,80 +113,149 @@ var StayAwake = class {
 
 // src/shared/themes.ts
 var system = "system-ui,sans-serif";
+var typewriter = 'ui-monospace,"SF Mono","Roboto Mono","Cascadia Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace';
 var THEMES = {
   headstock: {
     back: "#0f141c",
     panel: "#1d2833",
     texture: "none",
+    film: "none",
+    shadow: "#000000",
     ink: "#f2f5f8",
     soft: "#aab5bf",
-    line: "#8b98a5",
+    quiet: "#7d8894",
+    bright: "#f2f5f8",
+    core: "#f2f5f8",
+    line: "#c9d1d9",
+    faint: "#7d8894",
+    edge: "#4a5a69",
     note: "#f5a94a",
-    noteInk: "#2a1602",
+    sharp: "#ff6b63",
     good: "#5fe08f",
-    accent: "#f2f5f8",
+    ask: "#a9b8ff",
+    noteInk: "#2a1602",
+    goodInk: "#08240f",
+    accent: "#5fe08f",
+    play: "#f2f5f8",
+    focus: "#8fc7ff",
+    trim: "#7d8894",
+    trim2: "#aab5bf",
+    trim3: "#f5a94a",
     strip: "none",
     font: system,
+    smallFont: system,
     letters: "none",
-    glow: "0px",
-    round: "10px"
+    glow: "6px",
+    round: "14px",
+    pressRound: "999px"
   },
   console: {
     back: "#000000",
-    panel: "#332211",
+    panel: "#33200f",
     texture: "none",
+    film: "none",
+    shadow: "#000000",
     ink: "#ffb35c",
     soft: "#d7a3cf",
-    line: "#9a93ff",
-    note: "#ff9900",
+    quiet: "#7d8894",
+    bright: "#ffffff",
+    core: "#ffca80",
+    line: "#9490b8",
+    faint: "#6a6790",
+    edge: "#6f5038",
+    note: "#ff9500",
+    sharp: "#ff6f61",
+    good: "#35c466",
+    ask: "#9d95ff",
     noteInk: "#000000",
-    good: "#3fd07a",
-    accent: "#ff906b",
-    strip: "linear-gradient(90deg,#b07cb8 0 22%,#0000 22% 23%,#9a93ff 23% 55%,#0000 55% 56%,#ff906b 56% 80%,#0000 80% 81%,#ff9900 81%)",
+    goodInk: "#000000",
+    accent: "#ffb35c",
+    play: "#ffb35c",
+    focus: "#8fc7ff",
+    trim: "#b083b8",
+    trim2: "#ff8f66",
+    trim3: "#ff6600",
+    strip: "linear-gradient(90deg,var(--trim) 0 22%,#0000 22% 23%,var(--ask) 23% 55%,#0000 55% 56%,var(--trim2) 56% 80%,#0000 80% 81%,var(--note) 81%)",
     font: '"Roboto Condensed","sans-serif-condensed","Avenir Next Condensed","Arial Narrow",sans-serif',
+    smallFont: system,
     letters: "uppercase",
-    glow: "0px",
-    round: "20px"
+    glow: "6px",
+    round: "14px",
+    pressRound: "999px"
   },
   terminal: {
-    back: "#0d0904",
+    back: "#150f07",
     panel: "#2a1b08",
-    texture: "repeating-linear-gradient(#0000 0 2px,#0005 2px 3px)",
+    texture: "radial-gradient(75% 75%,#1a1208,#0d0904)",
+    film: "repeating-linear-gradient(#0000 0 2px,#0004 2px 3px)",
+    shadow: "#000000",
     ink: "#ffbe66",
     soft: "#d59a52",
+    quiet: "#d59a52",
+    bright: "#ffffff",
+    core: "#ffe08a",
     line: "#c4832f",
-    note: "#ffa01f",
-    noteInk: "#1a0f02",
+    faint: "#b0762d",
+    edge: "#80572a",
+    note: "#ffa51f",
+    sharp: "#ff7145",
     good: "#45d07a",
-    accent: "#ffd48a",
+    ask: "#ffe3b0",
+    noteInk: "#1a1003",
+    goodInk: "#06230f",
+    accent: "#ffa92b",
+    play: "#ffa92b",
+    focus: "#fff0d4",
+    trim: "#c4832f",
+    trim2: "#ffbe66",
+    trim3: "#ffa51f",
     strip: "none",
-    font: 'ui-monospace,"SF Mono","Roboto Mono",Menlo,Consolas,monospace',
+    font: typewriter,
+    smallFont: typewriter,
     letters: "none",
-    glow: "7px",
-    round: "3px"
+    glow: "8px",
+    round: "7px",
+    pressRound: "2px"
   },
   neon: {
     back: "#02060e",
-    panel: "#0b2433",
-    texture: "linear-gradient(#2f6f8f30 1px,#0000 1px) 0 0/44px 44px,linear-gradient(90deg,#2f6f8f30 1px,#0000 1px) 0 0/44px 44px",
-    ink: "#eaf8ff",
-    soft: "#8fc3da",
-    line: "#5fa9c7",
+    panel: "#0a2231",
+    film: "none",
+    shadow: "#000000",
+    texture: "linear-gradient(#3d8fc42b 1px,#0000 1px) 50% 12px/29px 29px,linear-gradient(90deg,#3d8fc42b 1px,#0000 1px) 50% 0/29px 29px,radial-gradient(ellipse 90% 70%,#0a1c2e,#02060e)",
+    ink: "#e8f8ff",
+    soft: "#8cc9e2",
+    quiet: "#7d8894",
+    bright: "#ffffff",
+    core: "#ffd1a1",
+    line: "#6fcbe6",
+    faint: "#7398ad",
+    edge: "#5b93ab",
     note: "#ff9a2e",
+    sharp: "#ff6d7c",
+    good: "#2fe58a",
+    ask: "#bda6ff",
     noteInk: "#1d0d00",
-    good: "#2fe08a",
+    goodInk: "#02180d",
     accent: "#45d5f7",
+    play: "#45d5f7",
+    focus: "#8fc7ff",
+    trim: "#5b93ab",
+    trim2: "#8cc9e2",
+    trim3: "#45d5f7",
     strip: "none",
     font: system,
+    smallFont: system,
     letters: "none",
-    glow: "8px",
-    round: "6px"
+    glow: "6px",
+    round: "14px",
+    pressRound: "8px"
   }
 };
-function wear(name2) {
-  const theme = Object.hasOwn(THEMES, name2) ? THEMES[name2] : THEMES.headstock;
-  for (const [what, value] of Object.entries(theme)) document.documentElement.style.setProperty(`--${what}`, value);
-  document.querySelector("meta[name=theme-color]")?.setAttribute("content", theme.back);
+
+// src/shared/wear.ts
+function wear(name2, on = document.documentElement) {
+  for (const [what, value] of Object.entries(THEMES[name2])) on.style.setProperty(`--${what}`, value);
 }
 
 // src/shared/listening.ts
@@ -429,6 +498,7 @@ function writeSong(song) {
 // src/practice/controller.ts
 var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicrophone", NotFoundError: "microphoneMissing", ListenerError: "listenerMissing" };
 var RESULT_SECONDS = 4;
+var KEPT_SECONDS = 3;
 var TRIES = 3;
 var THINKING = 0.15;
 var Controller = class {
@@ -455,6 +525,9 @@ var Controller = class {
   wants = false;
   result = null;
   resultAt = 0;
+  /** When this round began, on the game's clock. Nothing heard before then belongs to it. */
+  roundAt = 0;
+  rest = RESULT_SECONDS;
   /** The game's own clock stops while paused. */
   pausedAt = null;
   pausedFor = 0;
@@ -527,13 +600,25 @@ var Controller = class {
   }
   setSpeed(speed2) {
     this.chosenSpeed = speed2;
-    if (speed2) {
+    if (speed2 && this.screen === "roundOver" && this.result) {
+      this.result = { ...this.result, next: speed2 };
+    } else if (speed2) {
       this.round = speed2;
       if (this.conductor) this.beginRound();
     } else if (this.screen === "roundOver" && this.result) {
-      this.result = { ...this.result, next: this.nextRound() };
+      this.result = { ...this.result, next: this.upcoming() };
       if (this.result.next === "finished") this.screen = "finished";
     }
+    this.send();
+  }
+  setRest(rest2) {
+    this.rest = rest2;
+    this.send();
+  }
+  nextRound() {
+    if (this.screen !== "roundOver" || !this.result || this.result.next === "finished" || this.pausedAt !== null) return;
+    this.round = this.result.next;
+    this.beginRound();
     this.send();
   }
   pause() {
@@ -567,12 +652,13 @@ var Controller = class {
     this.parts.stayAwake(false);
     if (this.pausedAt !== null || !this.song) return;
     const now2 = this.clock();
-    if (this.screen === "roundOver" && now2 - this.resultAt >= RESULT_SECONDS && this.result) {
+    if (this.screen === "roundOver" && this.rest !== "tap" && now2 - this.resultAt >= this.rest && this.result) {
       if (this.result.next !== "finished") {
         this.round = this.result.next;
-        this.beginRound();
+        this.beginRound(this.rest === 0);
       }
     } else if (this.screen === "playing" && this.conductor && this.matcher) {
+      if (this.result && (this.round.mode === "keepsTime" ? this.conductor.position(now2) >= this.startsAt : now2 - this.roundAt >= KEPT_SECONDS)) this.result = null;
       if (this.round.mode === "keepsTime") this.take(this.matcher.passed(this.conductor.position(now2 - this.parts.delay.seconds - THINKING), this.conductor.seconds(1)));
       const end = this.round.mode === "waits" ? this.matcher.next() === null : this.conductor.position(now2) >= this.song.length && this.matcher.next() === null;
       if (end) this.endRound(now2);
@@ -584,6 +670,7 @@ var Controller = class {
     if (this.pausedAt !== null && played > this.pausedAt || this.screen !== "playing" || !this.conductor || !this.matcher || !this.song) return;
     this.parts.stayAwake(true);
     const at = played - this.pausedFor, position = this.conductor.position(at);
+    if (at < this.roundAt) return;
     if (this.round.mode === "keepsTime") {
       const facts = this.matcher.inTime(heard, position, this.conductor.seconds(1));
       this.take(position < this.startsAt ? facts.filter((f) => f.kind !== "wrong") : facts);
@@ -607,22 +694,25 @@ var Controller = class {
     this.leaveSong();
     this.song = song;
     this.screen = "playing";
-    const first = this.nextRound();
+    const first = this.upcoming();
     this.round = first === "finished" ? { mode: "waits" } : first;
     this.marks = song.notes.map(() => null);
     if (!this.parts.ears.chords && song.notes.some((n, i) => n.start === song.notes[i + 1]?.start)) this.problem = "cannotHearChords";
     else if (this.listening === "yes") this.beginRound();
     this.send();
   }
-  beginRound() {
+  /** Keeping the score shows it during the count. */
+  beginRound(keepScore = false) {
     const song = this.song, now2 = this.clock();
     this.screen = "playing";
-    this.result = this.heard = null;
+    this.heard = null;
+    if (!keepScore) this.result = null;
     this.tries = this.startsAt = 0;
     this.facts = [];
     this.marks = song.notes.map(() => null);
     this.matcher = new Matcher(song);
     this.conductor = new Conductor(song, this.round, now2);
+    this.roundAt = now2;
     if (this.round.mode === "waits") this.conductor.holdFor(this.matcher.next(), now2);
     this.hint();
   }
@@ -635,17 +725,18 @@ var Controller = class {
     }
     const result = { round: this.round, facts: this.facts, score: this.parts.scorer.score(this.facts, this.song, this.round) };
     this.history.push(result);
-    const next = this.nextRound();
-    this.result = { score: result.score, next };
+    const next = this.upcoming();
+    this.result = { score: result.score, of: this.round, next };
     this.resultAt = now2;
     this.screen = next === "finished" ? "finished" : "roundOver";
     this.parts.ears.expect([]);
   }
-  nextRound() {
+  upcoming() {
     return this.chosenSpeed ?? this.parts.pacer.next(this.history);
   }
   take(facts) {
     if (!facts.length) return;
+    if (this.round.mode === "waits") this.result = null;
     this.facts.push(...facts);
     for (const f of facts) {
       const mark = this.parts.scorer.mark(f, this.round);
@@ -705,6 +796,7 @@ var Controller = class {
       heard: this.heard,
       canSkip: this.canSkip,
       result: this.result,
+      rest: this.rest,
       paused: this.pausedAt !== null,
       listening: this.listening,
       problem: this.problem
@@ -862,7 +954,7 @@ var Library = class {
       const s = this.get(id);
       return s ? [{ id, title: s.title, instrument: s.instrument, builtIn }] : [];
     };
-    return [...this.saved.flatMap((id) => entry(id, false)), ...this.builtIn.flatMap((id) => entry(id, true))];
+    return [...this.saved.filter((id) => !this.builtIn.includes(id)).flatMap((id) => entry(id, false)), ...this.builtIn.flatMap((id) => entry(id, true))];
   }
   get(id) {
     if (!this.known.has(id)) this.known.set(id, readSong(id, this.instruments, Infinity).song ?? null);
@@ -1005,6 +1097,8 @@ var BUILT_IN = [
   "v=1&title=Jingle%20Bells%20chorus&for=guitar&tempo=110&beats=4&notes=2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
   "v=1&title=Jingle%20Bells&for=guitar&tempo=110&beats=4&notes=4-0:1,2-0:1,3-2:1,3-0:1/4-0:3,4-0:0.5,4-0:0.5/4-0:1,2-0:1,3-2:1,3-0:1/4-2:4/4-2:1,2-1:1,2-0:1,3-2:1/4-4:4/2-3:1,2-3:1,2-1:1,3-2:1/2-0:4/4-0:1,2-0:1,3-2:1,3-0:1/4-0:4/4-0:1,2-0:1,3-2:1,3-0:1/4-2:3,4-2:1/4-2:1,2-1:1,2-0:1,3-2:1/2-3:1,2-3:1,2-3:1,2-3:1/1-0:1,2-3:1,2-1:1,3-2:1/3-0:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
   "v=1&title=A%20minor%20pentatonic&for=guitar&tempo=80&beats=4&notes=6-5:1,6-8:1,5-5:1,5-7:1/4-5:1,4-7:1,3-5:1,3-7:1/2-5:1,2-8:1,1-5:1,1-8:1",
+  // The same as the link sent for the ukulele, so a copy saved from it is the same song.
+  "v=1&title=Jingle%20Bells%20ukulele&for=ukulele&tempo=90&beats=4&notes=2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
   "v=1&title=First%20ukulele%20notes&for=ukulele&tempo=70&beats=4&notes=3-0:1,3-2:1,2-0:1,2-1:1/2-3:2,1-0:2"
 ];
 var WITH_CHORDS = [
@@ -1136,9 +1230,10 @@ function menu(s, actions) {
 }
 
 // src/practice/views/tab.css
-var tab_default = "/* Colours, type and glow come from shared/themes.ts, so nothing here belongs to one look. */\n.screen{width:100%;margin:auto;text-transform:var(--letters)}\n.screen h1{font-size:24px;line-height:1.15;margin:0;overflow-wrap:anywhere}.screen p{margin:.4em 0}\n.screen button{font:600 17px var(--font);text-transform:inherit;min-height:48px;padding:0 22px;border-radius:var(--round);border:2px solid var(--line);background:none;color:var(--ink)}\n.screen button.main{background:var(--accent);border-color:var(--accent);color:var(--noteInk);box-shadow:0 0 var(--glow) var(--accent)}\n.screen button:focus-visible,.screen input:focus-visible{outline:3px solid var(--good);outline-offset:2px}.screen button:disabled{opacity:.5}\n.buttons{display:flex;flex-wrap:wrap;gap:10px}\n.menu{max-width:900px;margin:auto;padding-bottom:56px}@media(orientation:landscape){.menu{padding:0 52px 0 0}}.menu h1,.play header{padding-bottom:8px;background:var(--strip) 0 100%/100% 5px no-repeat}\n.menu ul{list-style:none;padding:0;margin:16px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:10px}.menu li{display:flex;gap:8px;align-items:stretch}\n.menu .song{flex:1;text-align:start;display:grid;gap:1px;padding:10px 18px;background:var(--panel);border-color:var(--panel)}.menu .song b{font-size:19px;overflow-wrap:anywhere}.menu .song span{font-weight:400;color:var(--soft)}\n.menu .quiet-button{font-size:15px;padding:0 14px}.problems li{background:var(--panel);padding:12px 16px;border-radius:8px;overflow-wrap:anywhere}.warning{color:var(--note)}\n.menu form{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:end}.menu form label{flex:1 1 220px;color:var(--soft);font-size:15px}\n.menu input{display:block;width:100%;margin-top:4px;font:16px var(--font);min-height:48px;padding:0 14px;border-radius:var(--round);border:2px solid var(--line);background:var(--back);color:var(--ink)}\n/* Fills the screen, so the notes are as big as they can be. */\n.play{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:10px;height:calc(100dvh - 24px)}\n.play header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 20px}.speed{color:var(--note);font-weight:600}\n.play .buttons{padding-right:52px}\n@media(orientation:landscape){.play:has(.board){grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;gap:8px 16px}.play:has(.board) .board{grid-area:2/1/3/3}.play:has(.board) .buttons{grid-area:1/2}.play:has(.board) header{align-items:center;flex-wrap:nowrap}.play:has(.board) h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.speed{white-space:nowrap}}\n.board{position:relative;display:grid;align-content:center;overflow:hidden}.board svg{display:block;width:100%;font-family:var(--font)}\n.string{stroke:var(--line)}.bar{stroke:var(--line);stroke-width:2;opacity:.55}.line{stroke:var(--accent);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 var(--glow) var(--accent))}.name{fill:var(--soft)}\n.note rect{fill:var(--note)}.fret{font-weight:700;fill:var(--noteInk)}.mark{font-weight:650;fill:var(--ink);stroke:var(--back);stroke-width:5;stroke-linejoin:round;paint-order:stroke}\n.note.right rect{fill:var(--good);filter:drop-shadow(0 0 var(--glow) var(--good))}.note.right .mark{fill:var(--good)}/* Green says it, and the word would run into the next note. */.note.right[data-narrow] .mark{display:none}.note.early rect,.note.late rect{fill:var(--ink)}\n.note.missed rect,.note.notJudged rect{fill:var(--panel);stroke:var(--soft);stroke-dasharray:4 4}.note.missed .fret,.note.notJudged .fret{fill:var(--soft)}\n.ghost rect{fill:var(--back);stroke:var(--ink);stroke-width:2.5;stroke-dasharray:6 4}.ghost text{font-weight:700;fill:var(--ink)}\n.help{position:absolute;right:0;bottom:0;display:flex;gap:10px;align-items:center}.help button{background:var(--back)}.help button[hidden]{display:none}.heard{margin:0!important;padding:4px 14px;border-radius:var(--round);background:var(--panel);color:var(--ink);font-size:19px;font-weight:600}.heard:empty{display:none}\n.count{position:absolute;inset:0;display:grid;place-items:center;font-size:min(34vh,130px);font-weight:750;pointer-events:none;text-shadow:0 0 18px var(--back),0 0 6px var(--back)}\n.message{position:absolute;inset:0;margin:auto;width:min(88%,440px);height:fit-content;padding:14px 22px;border-radius:calc(var(--round) + 4px);background:var(--ink);color:var(--back);text-align:center;font-size:20px;font-weight:600}.message[hidden]{display:none}.message strong{display:block;font-size:52px;line-height:1}\n";
+var tab_default = "/* Colours, type and glow come from shared/themes.ts, so nothing here belongs to one look. */\n.screen{width:100%;margin:auto;text-transform:var(--letters)}\n.screen h1{font-size:24px;line-height:1.15;margin:0;overflow-wrap:anywhere}.screen p{margin:.4em 0}\n.screen button{font:600 17px var(--font);text-transform:inherit;min-height:48px;padding:0 22px;border-radius:var(--pressRound);border:2px solid var(--faint);background:none;color:var(--ink)}\n.screen button.main{background:var(--accent);border-color:var(--accent);color:var(--noteInk);box-shadow:0 0 var(--glow) var(--accent)}\n.screen button:focus-visible,.screen input:focus-visible{outline:3px solid var(--good);outline-offset:2px}.screen button:disabled{opacity:.5}\n.buttons{display:flex;flex-wrap:wrap;gap:10px}\n.menu{max-width:900px;margin:auto;padding-bottom:56px}@media(orientation:landscape){.menu{padding:0 52px 0 0}}.menu h1,.play header{padding-bottom:8px;background:var(--strip) 0 100%/100% 5px no-repeat}\n.menu ul{list-style:none;padding:0;margin:16px 0;display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,330px),1fr));gap:10px}.menu li{display:flex;gap:8px;align-items:stretch}\n.menu .song{flex:1;text-align:start;display:grid;gap:1px;padding:10px 18px;border-radius:var(--round);background:var(--panel);border-color:var(--panel)}.menu .song b{font-size:19px;overflow-wrap:anywhere}.menu .song span{font-weight:400;color:var(--soft)}\n.menu .quiet-button{font-size:15px;padding:0 14px}.problems li{background:var(--panel);padding:12px 16px;border-radius:8px;overflow-wrap:anywhere}.warning{color:var(--note)}\n.menu form{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:end}.menu form label{flex:1 1 220px;color:var(--soft);font-size:15px}\n.menu input{display:block;width:100%;margin-top:4px;font:16px var(--font);min-height:48px;padding:0 14px;border-radius:var(--round);border:2px solid var(--faint);background:var(--back);color:var(--ink)}\n/* Fills the screen, so the notes are as big as they can be. */\n.play{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:10px;height:calc(100dvh - 24px)}\n.play header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 20px}.speed{color:var(--note);font-weight:600}\n.play .buttons{padding-right:52px}\n@media(orientation:landscape){.play:has(.board){grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;gap:8px 16px}.play:has(.board) .board{grid-area:2/1/3/3}.play:has(.board) .buttons{grid-area:1/2}.play:has(.board) header{align-items:center;flex-wrap:nowrap}.play:has(.board) h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.speed{white-space:nowrap}}\n.board{position:relative;display:grid;align-content:center;overflow:hidden}.board svg{display:block;width:100%;font-family:var(--font)}\n.string{stroke:var(--faint)}.bar{stroke:var(--faint);stroke-width:2;opacity:.55}.line{stroke:var(--play);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 var(--glow) var(--play))}.name{fill:var(--soft)}\n.note rect{fill:var(--note)}.fret{font-weight:700;fill:var(--noteInk)}.mark{font-weight:650;fill:var(--ink);stroke:var(--back);stroke-width:5;stroke-linejoin:round;paint-order:stroke}\n.note.right rect{fill:var(--good);filter:drop-shadow(0 0 var(--glow) var(--good))}.note.right .mark{fill:var(--good)}/* Green says it, and the word would run into the next note. */.note.right[data-narrow] .mark{display:none}.note.early rect,.note.late rect{fill:var(--ink)}\n.note.missed rect,.note.notJudged rect{fill:var(--panel);stroke:var(--soft);stroke-dasharray:4 4}.note.missed .fret,.note.notJudged .fret{fill:var(--soft)}\n.ghost rect{fill:var(--back);stroke:var(--ink);stroke-width:2.5;stroke-dasharray:6 4}.ghost text{font-weight:700;fill:var(--ink)}\n.help{position:absolute;right:0;bottom:0;display:flex;gap:10px;align-items:center}.help button{background:var(--back)}.help button[hidden]{display:none}.heard{margin:0!important;padding:4px 14px;border-radius:var(--round);background:var(--panel);color:var(--ink);font-size:19px;font-weight:600}.heard:empty{display:none}\n.count{position:absolute;inset:0;display:grid;place-items:center;font-size:min(34vh,130px);font-weight:750;pointer-events:none;text-shadow:0 0 calc(var(--glow) * 3) var(--back),0 0 var(--glow) var(--back)}\n.message{position:absolute;inset:0;margin:auto;width:min(88%,440px);height:fit-content;padding:14px 22px;border-radius:calc(var(--round) + 4px);background:var(--ink);color:var(--back);text-align:center;font-size:20px;font-weight:600}.message[hidden]{display:none}.message strong{display:block;font-size:52px;line-height:1}\n";
 
 // src/practice/views/tab-view.ts
+var WAITING = 0.5;
 var NAMES = { 6: "EADGBE", 4: "GCEA" };
 var svg = (tag, set = {}, text = "") => {
   const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
@@ -1159,6 +1254,9 @@ var TabView = class {
   /** Between strings. Everything else is sized from it, so the notes fill whatever screen there is. */
   gap = 38;
   said = "";
+  /** The speed the spacing is for. */
+  speed = 1;
+  beat = 60;
   constructor(place, actions) {
     this.place = place;
     this.actions = actions;
@@ -1185,9 +1283,14 @@ var TabView = class {
     }
     this.menuFor = "";
     if (!s.song) return;
+    const pace = s.round.mode === "waits" ? WAITING : Math.min(1, s.round.speed), moved = pace !== this.speed;
+    this.speed = pace;
     if (s.song !== this.song) {
       this.song = s.song;
       this.build(s.song);
+    } else if (moved) {
+      this.width = 0;
+      this.layOut();
     }
     s.marks.forEach((m, i) => {
       const b = this.parts.blocks[i], look2 = `note ${m ? m.why : ""}`, label = b.lastElementChild;
@@ -1221,10 +1324,13 @@ var TabView = class {
   y(string) {
     return this.gap * (string - 0.1);
   }
-  /** About five beats fit on an upright phone, and eight on its side. Fewer if the shortest note needs the room for its number. */
-  get beat() {
-    const usual = Math.max(60, this.width / (this.width < 520 ? 5.5 : 8.5)), shortest = Math.min(...this.song.notes.map((n) => n.length));
-    return Math.max(usual, Math.min(usual * 6, (this.gap * 1.05 + 8) / shortest));
+  /** How long a beat is, and how many times that is the length at full speed. */
+  spacing() {
+    const lengths = this.song.notes.map((n) => n.length).sort((a, b) => a - b), shortest = lengths[0], typical = lengths[lengths.length >> 1], longest = lengths.at(-1);
+    const usual = Math.max(60, this.width / (this.width < 520 ? 5.5 : 8.5)), full = Math.max(usual, Math.min(usual * 6, (this.gap * 1.05 + 8) / shortest));
+    const enough = Math.max(this.gap * 3 / typical, (this.width - this.line - this.gap) / longest);
+    const beat = Math.max(full, Math.min(full / this.speed, enough));
+    return { beat, spread: beat / full };
   }
   get line() {
     return Math.max(76, this.width * 0.16);
@@ -1235,7 +1341,8 @@ var TabView = class {
     if (width === this.width && room === this.height) return;
     this.width = width;
     this.height = room;
-    const gap = this.gap = Math.max(26, Math.min(66, room / (song.strings + 0.5))), big = gap * 0.52, small = Math.max(12, Math.min(18, gap * 0.36));
+    const gap = this.gap = Math.max(26, Math.min(66, room / (song.strings + 0.5))), { beat, spread } = this.spacing(), big = gap * 0.52, small = Math.max(12, Math.min(18, gap * 0.36));
+    this.beat = beat;
     const low = this.y(song.strings), height = low + gap * 0.55, top = this.y(1), names = NAMES[song.strings] ?? "";
     lanes.setAttribute("viewBox", `0 0 ${width} ${height}`);
     lanes.setAttribute("height", String(height));
@@ -1248,10 +1355,10 @@ var TabView = class {
     const window = svg("g", { "clip-path": "url(#lanes)" });
     window.append(moving);
     moving.querySelectorAll(".bar").forEach((b) => b.remove());
-    for (let b = song.pickup; b <= song.length; b += song.beatsPerBar) moving.prepend(svg("path", { class: "bar", d: `M${b * this.beat - 9} ${top}V${low}` }));
+    for (let b = song.pickup; b <= song.length; b += song.beatsPerBar) moving.prepend(svg("path", { class: "bar", d: `M${b * beat - 4 * spread - 5} ${top}V${low}` }));
     blocks.forEach((g, i) => {
-      const n = song.notes[i], x = n.start * this.beat, [rect, fret, mark] = g.children;
-      const y = this.y(n.string), wide = Math.max(20, n.length * this.beat - 8);
+      const n = song.notes[i], x = n.start * beat, [rect, fret, mark] = g.children;
+      const y = this.y(n.string), wide = Math.max(20, n.length * beat - 8 * spread);
       const set = (e, to) => {
         for (const k in to) e.setAttribute(k, String(to[k]));
       };
@@ -1275,23 +1382,26 @@ var TabView = class {
     if (heard.textContent !== said) heard.textContent = said;
     skip.hidden = !s.canSkip || s.paused || !!s.problem;
     const left = s.round.mode === "keepsTime" && s.position < s.startsAt && s.screen === "playing" && !s.problem ? String(Math.ceil(s.startsAt - s.position)) : "";
-    if (count2.textContent !== left) count2.textContent = left;
+    const into = this.parts.message.querySelector(".count-in") ?? count2, shown = into === count2 ? left : left || "\xA0";
+    if (into.textContent !== shown) into.textContent = shown;
+    if (into !== count2 && count2.textContent) count2.textContent = "";
   }
   words(s) {
     const { title, speed: tempo, message, controls } = this.parts;
-    const state = JSON.stringify([s.screen, s.round, s.roundNumber, s.result, s.paused, s.problem, s.listening, s.notSaved]);
+    const state = JSON.stringify([s.screen, s.round, s.roundNumber, s.result, s.rest, s.paused, s.problem, s.listening, s.notSaved]);
     if (state === this.said) return;
     this.said = state;
     title.textContent = s.song.title;
     tempo.textContent = `Round ${Math.max(1, s.roundNumber)} \xB7 ${speed(s.round)}`;
-    const lines = s.problem ? [problemText(s.problem, s.listening === "starting")] : s.paused ? [pausedText(s.listening === "starting")] : s.result ? [`${s.result.score}%`, nextRound(s.round, s.result.next)] : [];
+    const lines = s.problem ? [problemText(s.problem, s.listening === "starting")] : s.paused ? [pausedText(s.listening === "starting")] : s.result ? [`${s.result.score}%`, nextRound(s.result.of, s.result.next)] : [];
     message.className = `message ${s.result && !s.problem && !s.paused ? "result" : ""}`;
     message.hidden = !lines.length;
     message.replaceChildren(...lines.map((l, i) => make(i || lines.length === 1 ? "p" : "strong", "", l)));
+    if (s.result && s.screen === "playing" && s.round.mode === "keepsTime" && !s.problem && !s.paused) message.append(make("strong", "count-in"));
     const start = button("Start", () => this.actions.start(), "main");
     start.disabled = s.listening === "starting";
     controls.replaceChildren(...[
-      s.screen === "finished" ? button("Play again", () => this.actions.playAgain(), "main") : s.problem === "cannotHearChords" ? null : s.problem ? start : s.paused ? button("Carry on", () => this.actions.resume(), "main") : button("Pause", () => this.actions.pause()),
+      s.screen === "finished" ? button("Play again", () => this.actions.playAgain(), "main") : s.problem === "cannotHearChords" ? null : s.problem ? start : s.paused ? button("Carry on", () => this.actions.resume(), "main") : s.screen === "roundOver" && s.rest === "tap" ? button("Next round", () => this.actions.nextRound(), "main") : button("Pause", () => this.actions.pause()),
       button("Songs", () => this.actions.leave())
     ].filter((b) => b !== null));
   }
@@ -1307,7 +1417,7 @@ var WordsView = class {
     place.append(make("style", "", tab_default), this.screen);
   }
   show(s) {
-    const lines = this.lines(s), key = JSON.stringify([s.screen, s.songs, s.offer, s.notSaved, lines, s.canSkip, s.paused, s.problem, s.listening]);
+    const lines = this.lines(s), key = JSON.stringify([s.screen, s.songs, s.offer, s.notSaved, lines, s.canSkip, s.rest, s.paused, s.problem, s.listening]);
     if (key === this.key) return;
     this.key = key;
     const choose = menu(s, this.actions);
@@ -1317,7 +1427,7 @@ var WordsView = class {
     this.screen.replaceChildren(make("section", "play", make("h1", "", s.song.title), ...lines.map((l) => make("p", "", l)), make(
       "div",
       "buttons",
-      s.screen === "finished" ? button("Play again", () => this.actions.playAgain(), "main") : s.problem === "cannotHearChords" ? null : s.problem ? start : s.paused ? button("Carry on", () => this.actions.resume(), "main") : button("Pause", () => this.actions.pause()),
+      s.screen === "finished" ? button("Play again", () => this.actions.playAgain(), "main") : s.problem === "cannotHearChords" ? null : s.problem ? start : s.paused ? button("Carry on", () => this.actions.resume(), "main") : s.screen === "roundOver" && s.rest === "tap" ? button("Next round", () => this.actions.nextRound(), "main") : button("Pause", () => this.actions.pause()),
       s.canSkip && !s.paused && !s.problem && button("Skip this note", () => this.actions.skip()),
       button("Songs", () => this.actions.leave())
     )));
@@ -1328,7 +1438,7 @@ var WordsView = class {
     const last = s.marks.filter((m) => m).at(-1);
     return [
       `Round ${Math.max(1, s.roundNumber)}, ${speed(s.round)}`,
-      s.problem ? problemText(s.problem, s.listening === "starting") : s.paused ? pausedText(s.listening === "starting") : s.result ? `${s.result.score}%. ${nextRound(s.round, s.result.next)}` : due.length ? `Play ${due.map((n) => `string ${n.string}, ${n.fret ? `fret ${n.fret}` : "open"}`).join(" with ")}` : "",
+      s.problem ? problemText(s.problem, s.listening === "starting") : s.paused ? pausedText(s.listening === "starting") : s.result ? `${s.result.score}%. ${nextRound(s.result.of, s.result.next)}` : due.length ? `Play ${due.map((n) => `string ${n.string}, ${n.fret ? `fret ${n.fret}` : "open"}`).join(" with ")}` : "",
       s.result || s.paused ? "" : heardText(s.heard, due.map((n) => n.pitch)),
       last && !s.result ? `Last note: ${MARK[last.why]}` : ""
     ].filter(Boolean);
@@ -1415,6 +1525,26 @@ var SPEEDS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5];
 var menu2 = $("speed");
 menu2.append(new Option("Automatic", ""), new Option("Waits for you", "waits"), ...SPEEDS.map((s) => new Option(`${Math.round(s * 100)}%`, String(s))));
 menu2.onchange = () => controller.setSpeed(!menu2.value ? null : menu2.value === "waits" ? { mode: "waits" } : { mode: "keepsTime", speed: Number(menu2.value) });
+var RESTS = [["Keep going", "0"], ["Short break", "4"], ["Long break", "10"], ["Wait for me", "tap"]];
+var rest = $("rest");
+rest.append(...RESTS.map(([words, value]) => new Option(words, value)));
+rest.value = (() => {
+  try {
+    return localStorage.getItem("rest") ?? "4";
+  } catch {
+    return "4";
+  }
+})();
+if (!rest.value) rest.value = "4";
+var useRest = () => controller.setRest(rest.value === "tap" ? "tap" : Number(rest.value));
+rest.onchange = () => {
+  useRest();
+  try {
+    localStorage.setItem("rest", rest.value);
+  } catch {
+  }
+};
+useRest();
 var pausedHere = false;
 $("gear").addEventListener("click", () => {
   pausedHere = !!latest.song && !latest.paused && !latest.problem;
@@ -1460,9 +1590,13 @@ var kept = (() => {
   }
 })();
 var look = Object.hasOwn(THEMES, kept) ? kept : "headstock";
-wear(look);
-addSettings($("gear"), $("settings"), Object.keys(THEMES), look, (name2) => {
+var use = (name2) => {
   wear(name2);
+  document.querySelector("meta[name=theme-color]").setAttribute("content", THEMES[name2].back);
+};
+use(look);
+addSettings($("gear"), $("settings"), Object.keys(THEMES), look, (name2) => {
+  use(name2);
   try {
     localStorage.setItem("look", name2);
   } catch {
