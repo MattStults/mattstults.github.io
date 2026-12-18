@@ -25,6 +25,20 @@ var ukulele_default = {
     { name: "E", hz: 329.6276 },
     { name: "A", hz: 440 }
   ],
+  tunings: [
+    { name: "High G", strings: [
+      { name: "G", hz: 391.9954 },
+      { name: "C", hz: 261.6256 },
+      { name: "E", hz: 329.6276 },
+      { name: "A", hz: 440 }
+    ] },
+    { name: "Low G", strings: [
+      { name: "low G", hz: 195.9977 },
+      { name: "C", hz: 261.6256 },
+      { name: "E", hz: 329.6276 },
+      { name: "A", hz: 440 }
+    ] }
+  ],
   voice: { kind: "string", decay: 1.5, bright: 0.25, highFade: 1, pick: 0.3, level: 0.5, body: [{ hz: 230, db: 5 }, { hz: 460, db: 3 }] },
   heads: [
     { name: "Ukulele (2+2)", body: "ukulele", shape: "crown", left: [0, 1], right: [3, 2] },
@@ -243,7 +257,7 @@ function decode(text2) {
     return text2;
   }
 }
-function readSong(text2, instruments2, longest = 2e4) {
+function readSong(text2, instruments3, longest = 2e4) {
   let problems = [], settings = /* @__PURE__ */ new Map();
   for (let part of text2.replace(/^#/, "").slice(0, longest).split("&")) {
     let at = part.indexOf("="), name3 = part.slice(0, at), value = part.slice(at + 1);
@@ -255,9 +269,9 @@ function readSong(text2, instruments2, longest = 2e4) {
     if (found === void 0) return usual;
     let n2 = Number(found);
     return found !== "" && n2 >= low && n2 <= high ? n2 : (problems.push({ kind: "setting", name: name3, found }), usual);
-  }, name2 = settings.get("for") ?? "guitar", instrument = instruments2.find((i) => i.name.toLowerCase() === name2.toLowerCase());
+  }, name2 = settings.get("for") ?? "guitar", instrument = instruments3.find((i) => i.name.toLowerCase() === name2.toLowerCase());
   if (!instrument) return { problems: [{ kind: "instrument", found: name2 }] };
-  let tempo = number("tempo", 80, 20, 300), beatsPerBar = number("beats", 4, 1, 16), pickup = number("pickup", 0, 0, beatsPerBar), count2 = instrument.strings.length, notes = [], bar = pickup ? 0 : 1, barStart = 0, bars = (settings.get("notes") ?? "").trim().replace(/\s*([,/:])\s*/g, "$1").replace(/ +/g, "+").split("/");
+  let tempo = number("tempo", 80, 20, 300), beatsPerBar = number("beats", 4, 1, 16), pickup = number("pickup", 0, 0, beatsPerBar), count3 = instrument.strings.length, notes = [], bar = pickup ? 0 : 1, barStart = 0, bars = (settings.get("notes") ?? "").trim().replace(/\s*([,/:])\s*/g, "$1").replace(/ +/g, "+").split("/");
   bars.at(-1) === "" && bars.pop();
   for (let line2 of bars) {
     let full = bar === 0 ? pickup : beatsPerBar, at = 0, readable = !0;
@@ -272,12 +286,12 @@ function readSong(text2, instruments2, longest = 2e4) {
       parts.forEach((p, i) => {
         if (p[1] === void 0) return;
         let string = Number(p[1]), fret = Number(p[2]), found = `${string}-${fret}`;
-        string < 1 || string > count2 ? problems.push({ kind: "noSuchString", bar, found }) : fret > 24 ? problems.push({ kind: "noSuchFret", bar, found }) : used.has(string) ? problems.push({ kind: "stringTwice", bar, found }) : notes.push({ start: tidy2(barStart + at), length: tidy2(lengths[i]), string, fret, pitch: pitchOf(instrument.strings[count2 - string].hz) + fret }), used.add(string);
+        string < 1 || string > count3 ? problems.push({ kind: "noSuchString", bar, found }) : fret > 24 ? problems.push({ kind: "noSuchFret", bar, found }) : used.has(string) ? problems.push({ kind: "stringTwice", bar, found }) : notes.push({ start: tidy2(barStart + at), length: tidy2(lengths[i]), string, fret, pitch: pitchOf(instrument.strings[count3 - string].hz) + fret }), used.add(string);
       }), at += Math.min(...lengths);
     }
     readable && Math.abs(at - full) > 0.05 && problems.push({ kind: "barLength", bar, expected: full, found: tidy2(at) }), barStart += full, bar++;
   }
-  return !notes.length && !problems.length && problems.push({ kind: "noNotes" }), problems.length ? { problems } : (notes.sort((a, b) => a.start - b.start || b.string - a.string), { song: { title: [...(settings.get("title") ?? "").replace(/\p{Surrogate}/gu, "").trim()].slice(0, 80).join("") || "Untitled", instrument: instrument.name, strings: count2, tempo, beatsPerBar, pickup, notes, length: barStart } });
+  return !notes.length && !problems.length && problems.push({ kind: "noNotes" }), problems.length ? { problems } : (notes.sort((a, b) => a.start - b.start || b.string - a.string), { song: { title: [...(settings.get("title") ?? "").replace(/\p{Surrogate}/gu, "").trim()].slice(0, 80).join("") || "Untitled", instrument: instrument.name, strings: count3, tempo, beatsPerBar, pickup, notes, length: barStart } });
 }
 function writeSong(song) {
   let text2 = (n2) => String(tidy2(n2)), bars = [], ends = song.pickup ? [song.pickup] : [];
@@ -300,12 +314,20 @@ var Library = class {
   instruments;
   builtIn;
   saved;
-  /** Reading is only done once for each song, as the list is asked for on every frame. */
+  /** Reading is only done once for each song in each tuning, as the list is asked for on every frame. */
   known = /* @__PURE__ */ new Map();
+  /** The tuning songs are read in now: every instrument's open strings. */
+  tuning = "";
   best;
   /** `best` gives a song's best score from the practice records, by its lasting key. */
-  constructor(store, instruments2, builtIn, best2 = () => null) {
-    this.store = store, this.instruments = instruments2, this.builtIn = builtIn, this.best = best2, this.saved = this.load() ?? [];
+  constructor(store, instruments3, builtIn, best2 = () => null) {
+    this.store = store, this.instruments = instruments3, this.builtIn = builtIn, this.best = best2, this.saved = this.load() ?? [], this.tune();
+  }
+  /** Reads songs for this instrument in its tuning from now on: its strings replace those of the
+   * instrument of the same name. A song already read keeps its pitches, so a song being played keeps
+   * them. Who a song is, its facts and its records don't depend on the tuning. */
+  setTuning(instrument) {
+    this.instruments = this.instruments.map((i) => i.name.toLowerCase() === instrument.name.toLowerCase() ? instrument : i), this.tune();
   }
   list() {
     let rows = /* @__PURE__ */ new Map(), all = [...this.saved.filter((id) => !this.builtIn.includes(id)).map((id) => [id, !1]), ...this.builtIn.map((id) => [id, !0])];
@@ -318,7 +340,9 @@ var Library = class {
     return [...rows.values()].map(({ seen: _, ...row }) => row);
   }
   get(id) {
-    return this.known.has(id) || this.known.set(id, readSong(id, this.instruments, 1 / 0).song ?? null), this.known.get(id);
+    let key2 = `${this.tuning}
+${id}`;
+    return this.known.has(key2) || this.known.set(key2, readSong(id, this.instruments, 1 / 0).song ?? null), this.known.get(key2);
   }
   /** Newest first. A version already kept (same song, same music) is replaced, not copied.
    * False if it couldn't be saved for next time. */
@@ -330,6 +354,9 @@ var Library = class {
   remove(id) {
     let s = this.get(id), key2 = s && songKey(s);
     return this.change(() => this.saved.filter((other) => other !== id && !(key2 && this.is(other, key2))));
+  }
+  tune() {
+    this.tuning = this.instruments.map((i) => i.strings.map((s) => s.hz).join()).join(";");
   }
   is(id, key2, version) {
     let s = this.get(id);
@@ -528,20 +555,73 @@ var LEAD = 0.1, SongPreview = class {
   }
 };
 
+// src/shared/broken-view.ts
+var BROKEN = "Broken (for testing)";
+function brokenView(place) {
+  let shown2 = !1;
+  return {
+    show() {
+      if (shown2) throw new Error("The broken look fails to draw, for testing");
+      shown2 = !0, place.append("Half drawn by the broken look");
+    }
+  };
+}
+
+// src/shared/report.ts
+function report(error) {
+  typeof reportError == "function" ? reportError(error) : console.error(error);
+}
+function guard(listener) {
+  return (...args) => {
+    try {
+      listener(...args);
+    } catch (error) {
+      report(error);
+    }
+  };
+}
+
 // src/shared/stage.ts
 var Stage = class {
   view = null;
+  /** Whether the view on the page is the one asked for or the fallback. */
+  kind = "asked";
   last = null;
   place;
   actions;
-  constructor(place, actions) {
-    this.place = place, this.actions = actions;
+  options;
+  constructor(place, actions, options) {
+    this.place = place, this.actions = actions, this.options = options;
   }
   use(make3) {
-    this.place.replaceChildren(), this.view = make3(this.place, this.actions), this.last !== null && this.view.show(this.last);
+    this.draw(make3, "asked");
   }
   show(snapshot) {
-    this.last = snapshot, this.view?.show(snapshot);
+    if (this.last = snapshot, this.view !== null)
+      try {
+        this.view.show(snapshot);
+      } catch (error) {
+        this.failed(error, this.kind);
+      }
+  }
+  /** Takes the view off the page: it is shown nothing more, as what it would draw on is gone. The
+   * latest snapshot is kept, for the next view. */
+  clear() {
+    this.place.replaceChildren(), this.view = null;
+  }
+  /** Makes a view in an empty place and shows it the latest snapshot. */
+  draw(make3, kind) {
+    this.clear();
+    try {
+      let view = make3(this.place, this.actions);
+      this.view = view, this.kind = kind, this.last !== null && view.show(this.last);
+    } catch (error) {
+      this.failed(error, kind);
+    }
+  }
+  /** A view failed: it goes, emptying the place it may have half drawn; then the fallback, unless that was what failed. */
+  failed(error, kind) {
+    this.clear(), this.options.report(error), kind === "asked" && this.options.fallback && this.draw(this.options.fallback, "fallback");
   }
 };
 
@@ -552,8 +632,8 @@ var Listening = class {
   attempt = 0;
   open;
   report;
-  constructor(open, report) {
-    this.open = open, this.report = report;
+  constructor(open, report2) {
+    this.open = open, this.report = report2;
   }
   async start() {
     this.wanted = !0, this.close();
@@ -615,15 +695,22 @@ var Conductor = class {
 var Matcher = class {
   song;
   open;
-  /** Notes due when something was played that the listener couldn't name. */
+  /** Notes due when something was played that the listener couldn't name, or a strum it refused. */
   unsure = /* @__PURE__ */ new Set();
-  constructor(song) {
-    this.song = song, this.open = new Set(song.notes.keys());
+  /** The ears check whole strummed chords, so a chord is always asked for whole. */
+  chords;
+  constructor(song, { chords = !1 } = {}) {
+    this.song = song, this.open = new Set(song.notes.keys()), this.chords = chords;
   }
-  /** Pitches of the next notes, which the listener may use as a hint. */
+  /** Pitches of the next notes, which the listener may use as a hint. With chords, the whole chord, even if part of it was heard. */
   get due() {
     let next2 = this.next();
-    return next2 === null ? [] : this.song.notes.filter((n2, i) => n2.start === next2 && this.open.has(i));
+    return next2 === null ? [] : this.song.notes.filter((n2, i) => n2.start === next2 && (this.chords || this.open.has(i)));
+  }
+  /** The notes just before the next ones, which a late strum may still be: the last notes once nothing is due. Empty at the start. */
+  get before() {
+    let next2 = this.next() ?? 1 / 0, starts = this.song.notes.map((n2) => n2.start).filter((s) => s < next2);
+    return starts.length ? this.song.notes.filter((n2) => n2.start === Math.max(...starts)) : [];
   }
   /** Where the next unplayed notes start, or null at the end. */
   next() {
@@ -633,34 +720,97 @@ var Matcher = class {
   /** In time with the music. `position` is where the song was when the sound began. */
   inTime(heard, position, secondsPerBeat) {
     let late = (i) => (position - this.song.notes[i].start) * secondsPerBeat, near = [...this.open].filter((i) => Math.abs(late(i)) <= 0.3);
-    return !heard.pitches.length && near.length && this.unsure.add(near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b)))[0]), this.pair(heard, near, late);
+    return !heard.pitches.length && near.length && this.unsure.add(near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b)))[0]), this.chords && heard.pitches.length > 1 ? this.strum(heard, near, late) : this.pair(heard, near, late);
+  }
+  /**
+   * A strum is one chord, so it is paired as a whole with the nearest chord in reach (or the one before) that
+   * has all its pitches, never split between two. A chord already played or judged, strummed again (down
+   * and back up), is no fact at all; when that and a chord still to play are as near, it's the one played.
+   * A strum that is no chord in reach is all wrong notes.
+   */
+  strum(heard, near, late) {
+    let notes = this.song.notes, at = (start2) => [...notes.keys()].filter((i) => notes[i].start === start2), inReach = [...new Set([...notes.keys()].filter((i) => Math.abs(late(i)) <= 0.3).map((i) => notes[i].start))].sort((a, b) => Math.abs(late(at(a)[0])) - Math.abs(late(at(b)[0])) || a - b), fits = (start2) => heard.pitches.every((p) => at(start2).some((i) => Math.abs(p - notes[i].pitch) * 100 <= 60)), chord = [...inReach, ...this.before.slice(0, 1).map((n2) => n2.start)].find(fits);
+    if (chord === void 0) {
+      let nearest = near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b)))[0] ?? null;
+      return heard.pitches.map((pitch) => ({ kind: "wrong", near: nearest, pitch }));
+    }
+    return this.pair(heard, at(chord).filter((i) => this.open.has(i)), late, at(chord));
+  }
+  /** A strum the listener refused, in time with the music: the nearest chord in reach is unsure, so it is never called missed.
+   * Returns that chord's notes still to be played, or none if no chord was in reach. */
+  refused(position, secondsPerBeat) {
+    let late = (i) => Math.abs((position - this.song.notes[i].start) * secondsPerBeat), nearest = [...this.open].filter((i) => late(i) <= 0.3).sort((a, b) => late(a) - late(b))[0];
+    if (nearest === void 0) return [];
+    let chord = [...this.open].filter((i) => this.song.notes[i].start === this.song.notes[nearest].start);
+    return chord.forEach((i) => this.unsure.add(i)), chord;
+  }
+  /** Judges these notes a wrong chord: one fact each, and nothing can pair with them or call them missed after. */
+  close(notes) {
+    return notes.filter((note) => this.open.has(note)).map((note) => (this.open.delete(note), this.unsure.delete(note), { kind: "wrongChord", note }));
   }
   /** Notes whose time has passed. */
   passed(position, secondsPerBeat) {
     return [...this.open].filter((i) => (position - this.song.notes[i].start) * secondsPerBeat > 0.3).map((note) => (this.open.delete(note), { kind: this.unsure.has(note) ? "cannotTell" : "missed", note }));
   }
-  /** Waiting for the player: only the next notes count, whenever they come. */
+  /** Waiting for the player: only the next notes count, whenever they come. With chords, notes of
+   * the chord that were already heard may sound again at no cost, as the whole chord is strummed again. */
   waiting(heard) {
-    let next2 = this.next();
-    return this.pair(heard, [...this.open].filter((i) => this.song.notes[i].start === next2), () => 0);
+    let next2 = this.next(), at = (i) => this.song.notes[i].start === next2, again = this.chords ? [...this.song.notes.keys()].filter((i) => at(i) && !this.open.has(i)) : [];
+    return this.pair(heard, [...this.open].filter(at), () => 0, again);
   }
   /** Leaves out the notes that are due. */
   skip() {
     let next2 = this.next();
     return [...this.open].filter((i) => this.song.notes[i].start === next2).map((note) => (this.open.delete(note), { kind: "cannotTell", note }));
   }
-  pair(heard, near, late) {
+  pair(heard, near, late, again = []) {
     let byTime = near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b))), facts = [];
     for (let pitch of heard.pitches) {
       let off = (i) => (pitch - this.song.notes[i].pitch) * 100, note = byTime.find((i) => this.open.has(i) && Math.abs(off(i)) <= 60);
-      note === void 0 ? facts.push({ kind: "wrong", near: byTime[0] ?? null, pitch }) : (this.open.delete(note), facts.push({ kind: "played", note, centsOff: Math.round(off(note)), lateBy: late(note) }));
+      note !== void 0 ? (this.open.delete(note), facts.push({ kind: "played", note, centsOff: Math.round(off(note)), lateBy: late(note) })) : again.some((i) => Math.abs(off(i)) <= 60) || facts.push({ kind: "wrong", near: byTime[0] ?? null, pitch });
     }
     return facts;
   }
 };
 
+// src/practice/strictness.ts
+var LEVELS = ["relaxed", "normal", "picky"], GUITARSET = "GuitarSet held-out 03-05, 2026-12-17 (docs/chords-checkpoint.md); replace with her recordings", UNMEASURED = "unmeasured: copied from guitar until there are ukulele recordings", TABLE = [
+  { instrument: "Guitar", level: "relaxed", maxMissing: 1, maxUnexplainedShare: 0.4, redAfter: 3, source: GUITARSET },
+  { instrument: "Guitar", level: "normal", maxMissing: 1, maxUnexplainedShare: 0.4, redAfter: 2, source: GUITARSET },
+  { instrument: "Guitar", level: "picky", maxMissing: 0, maxUnexplainedShare: 0.3, redAfter: 2, source: GUITARSET },
+  { instrument: "Ukulele", level: "relaxed", maxMissing: 1, maxUnexplainedShare: 0.4, redAfter: 3, source: UNMEASURED },
+  { instrument: "Ukulele", level: "normal", maxMissing: 1, maxUnexplainedShare: 0.4, redAfter: 2, source: UNMEASURED },
+  { instrument: "Ukulele", level: "picky", maxMissing: 0, maxUnexplainedShare: 0.3, redAfter: 2, source: UNMEASURED }
+];
+function rulesFor(instrument, level) {
+  let row = TABLE.find((r) => r.instrument === instrument && r.level === level) ?? TABLE.find((r) => r.instrument === "Guitar" && r.level === level);
+  return { maxMissing: row.maxMissing, maxUnexplainedShare: row.maxUnexplainedShare, redAfter: row.redAfter };
+}
+var readStrictness = (saved) => LEVELS.find((l) => l === saved) ?? "normal";
+
+// src/practice/strum-run.ts
+var StrumRun = class _StrumRun {
+  key = "";
+  count = 0;
+  /** The chord due now. A different one from the run's starts it again. */
+  chord(pitches) {
+    let key2 = _StrumRun.key(pitches);
+    key2 !== this.key && (this.key = key2, this.count = 0);
+  }
+  /** A strum of this chord was refused. Returns how many in a row, this one included. */
+  refused(pitches) {
+    return this.chord(pitches), ++this.count;
+  }
+  accepted() {
+    this.count = 0;
+  }
+  static key(pitches) {
+    return pitches.map(Math.round).sort((a, b) => a - b).join();
+  }
+};
+
 // src/practice/controller.ts
-var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicrophone", NotFoundError: "microphoneMissing", ListenerError: "listenerMissing" }, RESULT_SECONDS = 4, KEPT_SECONDS = 3, TRIES = 3, THINKING = 0.15, NOT_PLAYED = 1, Controller = class {
+var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicrophone", NotFoundError: "microphoneMissing", ListenerError: "listenerMissing" }, RESULT_SECONDS = 4, KEPT_SECONDS = 3, TRIES = 3, THINKING = 0.15, THINKING_CHORDS = 0.35, NOT_PLAYED = 1, Controller = class {
   parts;
   publish;
   microphone;
@@ -676,6 +826,8 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   facts = [];
   marks = [];
   heard = null;
+  /** What was heard while waiting was a refused strum. Means nothing while `heard` is null. */
+  refusedChord = !1;
   tries = 0;
   startsAt = 0;
   /** The player asked to play, and is waiting for the microphone. */
@@ -692,6 +844,11 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   plays = 0;
   began = 0;
   skipped = 0;
+  /** How strictly strummed chords are checked, and the run of refused strums so far this round. */
+  strictness = "normal";
+  run = new StrumRun();
+  /** Some notes of the song start together. */
+  songHasChords = !1;
   constructor(parts, publish) {
     this.parts = parts, this.publish = publish, this.microphone = new Listening((interrupted) => parts.ears.open((h) => this.hear(h), interrupted), (status, _mic, error) => {
       this.listening = status === "on" ? "yes" : status === "starting" ? "starting" : "no", this.problem === "cannotHearChords" || (status === "on" ? (this.problem = null, parts.stayAwake(!0), this.wants && this.carryOn(), this.wants = !1, this.song && this.screen === "playing" && !this.conductor && this.beginRound()) : status === "off" || status !== "starting" && (this.problem = status === "interrupted" ? "microphoneStopped" : WHY[error.name] ?? "microphoneFailed", this.wants = !1, this.stop())), this.send();
@@ -720,6 +877,9 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   }
   setRest(rest) {
     this.rest = rest, this.send();
+  }
+  setStrictness(level) {
+    this.strictness = level, this.screen === "playing" && this.matcher && this.hint(), this.send();
   }
   nextRound() {
     this.screen !== "roundOver" || !this.result || this.result.next === "finished" || this.pausedAt !== null || (this.round = this.result.next, this.beginRound(), this.send());
@@ -752,9 +912,13 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
     let now2 = this.clock();
     if (this.screen === "roundOver" && this.rest !== "tap" && now2 - this.resultAt >= this.rest && this.result)
       this.result.next !== "finished" && (this.round = this.result.next, this.beginRound(this.rest === 0));
-    else if (this.screen === "playing" && this.conductor && this.matcher)
-      this.result && (this.round.mode === "keepsTime" ? this.conductor.position(now2) >= this.startsAt : now2 - this.roundAt >= KEPT_SECONDS) && (this.result = null), this.round.mode === "keepsTime" && this.take(this.matcher.passed(this.conductor.position(now2 - this.parts.delay.seconds - THINKING), this.conductor.seconds(1))), (this.round.mode === "waits" ? this.matcher.next() === null : this.conductor.position(now2) >= this.song.length && this.matcher.next() === null) && this.endRound(now2);
-    else return;
+    else if (this.screen === "playing" && this.conductor && this.matcher) {
+      if (this.result && (this.round.mode === "keepsTime" ? this.conductor.position(now2) >= this.startsAt : now2 - this.roundAt >= KEPT_SECONDS) && (this.result = null), this.round.mode === "keepsTime") {
+        let chords = this.hearsChords, passed = this.matcher.passed(this.conductor.position(now2 - this.parts.delay.seconds - (chords ? THINKING_CHORDS : THINKING)), this.conductor.seconds(1));
+        this.take(passed), chords && passed.length && this.hint();
+      }
+      (this.round.mode === "waits" ? this.matcher.next() === null : this.conductor.position(now2) >= this.song.length && this.matcher.next() === null) && this.endRound(now2);
+    } else return;
     this.send();
   }
   hear(heard) {
@@ -763,29 +927,40 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
     this.parts.stayAwake(!0);
     let at = played - this.pausedFor, position = this.conductor.position(at);
     if (!(at < this.roundAt)) {
-      if (this.round.mode === "keepsTime") {
-        let facts = this.matcher.inTime(heard, position, this.conductor.seconds(1));
-        this.take(position < this.startsAt ? facts.filter((f) => f.kind !== "wrong") : facts);
-      } else {
+      if (this.round.mode === "keepsTime")
+        if (heard.refused && this.hearsChords) this.refused(position);
+        else {
+          let facts = this.matcher.inTime(heard, position, this.conductor.seconds(1));
+          this.take(position < this.startsAt ? facts.filter((f) => f.kind !== "wrong") : facts), heard.pitches.length && this.run.accepted();
+        }
+      else {
         let due2 = this.matcher.next(), facts = this.matcher.waiting(heard);
         this.take(facts);
         let right = facts.some((f) => f.kind !== "wrong");
-        this.heard = right ? null : heard.pitches, this.tries = right ? 0 : this.tries + 1;
+        this.heard = right ? null : heard.pitches, this.refusedChord = !!heard.refused, this.tries = right ? 0 : this.tries + 1;
         let next2 = this.matcher.next();
         next2 !== due2 && (due2 !== null && position < due2 && this.conductor.jumpTo(due2, at), this.conductor.holdFor(next2 ?? this.song.length, this.clock()));
       }
       this.hint(), this.send();
     }
   }
+  /** A strum refused in a timed round: its chord is unsure, and judged wrong once enough of them come in a row.
+   * Only the strum that completes the run is marked; earlier ones stay unmarked, so no mark changes once shown. */
+  refused(position) {
+    let notes = this.matcher.refused(position, this.conductor.seconds(1));
+    if (!notes.length || position < this.startsAt) return;
+    let start2 = this.song.notes[notes[0]].start, chord = this.song.notes.filter((n2) => n2.start === start2).map((n2) => n2.pitch);
+    this.run.refused(chord) >= this.rules.redAfter && this.take(this.matcher.close(notes));
+  }
   play(song) {
-    this.leaveSong(), this.song = song, this.screen = "playing";
+    this.leaveSong(), this.song = song, this.screen = "playing", this.songHasChords = song.notes.some((n2, i) => n2.start === song.notes[i + 1]?.start);
     let first = this.upcoming();
-    this.round = first === "finished" ? { mode: "waits" } : first, this.marks = song.notes.map(() => null), !this.parts.ears.chords && song.notes.some((n2, i) => n2.start === song.notes[i + 1]?.start) ? this.problem = "cannotHearChords" : this.listening === "yes" && this.beginRound(), this.send();
+    this.round = first === "finished" ? { mode: "waits" } : first, this.marks = song.notes.map(() => null), !this.parts.ears.chords && this.songHasChords ? this.problem = "cannotHearChords" : this.listening === "yes" && this.beginRound(), this.send();
   }
   /** Keeping the score shows it during the count. */
   beginRound(keepScore = !1) {
     let song = this.song, now2 = this.clock();
-    this.screen = "playing", this.heard = null, keepScore || (this.result = null), this.tries = this.startsAt = 0, this.facts = [], this.marks = song.notes.map(() => null), this.matcher = new Matcher(song), this.conductor = new Conductor(song, this.round, now2), this.roundAt = now2, this.plays++, this.began = this.parts.now(), this.skipped = 0, this.round.mode === "waits" && this.conductor.holdFor(this.matcher.next(), now2), this.hint();
+    this.screen = "playing", this.heard = null, keepScore || (this.result = null), this.tries = this.startsAt = 0, this.facts = [], this.marks = song.notes.map(() => null), this.matcher = new Matcher(song, { chords: this.hearsChords }), this.run = new StrumRun(), this.conductor = new Conductor(song, this.round, now2), this.roundAt = now2, this.plays++, this.began = this.parts.now(), this.skipped = 0, this.round.mode === "waits" && this.conductor.holdFor(this.matcher.next(), now2), this.hint();
   }
   endRound(now2) {
     if (this.round.mode === "keepsTime") {
@@ -800,7 +975,7 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   /** Tells the recorder about the round under way, finished or not. Nothing is under way between rounds. */
   tell(done, score = null, now2 = this.clock()) {
     if (!this.parts.record || !this.song || !this.conductor || !done && this.screen !== "playing" || !done && !this.facts.length && now2 - this.roundAt < NOT_PLAYED) return;
-    let count2 = (kind) => this.facts.filter((f) => f.kind === kind).length;
+    let count3 = (kind) => this.facts.filter((f) => f.kind === kind).length;
     try {
       this.parts.record.round({
         play: this.plays,
@@ -811,7 +986,7 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
         done,
         score,
         seconds: now2 - this.roundAt,
-        counts: { right: count2("played"), missed: count2("missed"), unclear: count2("cannotTell") - this.skipped, wrong: count2("wrong"), skipped: this.skipped }
+        counts: { right: count3("played"), missed: count3("missed"), unclear: count3("cannotTell") - this.skipped, wrong: count3("wrong") + this.wrongChords, skipped: this.skipped }
       });
     } catch {
     }
@@ -829,7 +1004,22 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
     }
   }
   hint() {
-    this.parts.ears.expect(this.matcher.due.map((n2) => n2.pitch));
+    let due2 = this.matcher.due.map((n2) => n2.pitch);
+    if (!this.hearsChords) return this.parts.ears.expect(due2);
+    this.run.chord(due2);
+    let before = this.round.mode === "waits" ? [] : this.matcher.before.map((n2) => n2.pitch);
+    due2.length < 2 && before.length < 2 ? this.parts.ears.expect(due2) : this.parts.ears.expect(due2, { before, rules: this.rules });
+  }
+  /** These ears check strums, and the song has some. Otherwise single notes are heard exactly as before. */
+  get hearsChords() {
+    return this.parts.ears.chords && this.songHasChords;
+  }
+  get rules() {
+    return rulesFor(this.song.instrument, this.strictness);
+  }
+  /** Chords judged wrong this round, each counted once. */
+  get wrongChords() {
+    return new Set(this.facts.flatMap((f) => f.kind === "wrongChord" ? [this.song.notes[f.note].start] : [])).size;
   }
   leaveSong() {
     this.tell(!1), this.song = this.conductor = this.matcher = this.result = this.heard = null, this.problem === "cannotHearChords" && (this.problem = this.listening === "yes" ? null : "notStarted"), this.history = [], this.facts = [], this.marks = [], this.wants = !1, this.round = { mode: "waits" }, this.go(), this.parts.ears.expect([]);
@@ -861,6 +1051,7 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
       startsAt: this.startsAt,
       marks: [...this.marks],
       heard: this.heard,
+      ...this.heard && this.refusedChord ? { refusedChord: !0 } : {},
       canSkip: this.canSkip,
       result: this.result,
       rest: this.rest,
@@ -925,8 +1116,18 @@ var Listener = class _Listener {
   static async load(bytes) {
     return new _Listener((await WebAssembly.instantiate(await WebAssembly.compile(bytes), {})).exports);
   }
+  /** Forgets everything, what is due too. */
   start(rate) {
     this.wasm.start(rate);
+  }
+  /** What is due. With `chords`, a strum is checked against the due chord and the one before; without, only single notes are heard. */
+  expect(pitches, chords) {
+    let numbers = chords ? [chords.rules.maxMissing, chords.rules.maxUnexplainedShare, pitches.length, ...pitches, chords.before.length, ...chords.before] : [0, 0, 0, 0];
+    if (numbers.length > this.wasm.expect_numbers()) {
+      this.expect([]);
+      return;
+    }
+    new Float64Array(this.wasm.memory.buffer, this.wasm.expect_ptr(), numbers.length).set(numbers), this.wasm.expect(numbers.length);
   }
   /** Times are in seconds of sound since the start. */
   push(sound) {
@@ -936,8 +1137,8 @@ var Listener = class _Listener {
       new Float32Array(this.wasm.memory.buffer, at, part.length).set(part);
       let length = this.wasm.push(part.length), out = this.wasm.output_ptr(), numbers = [...new Float64Array(this.wasm.memory.buffer, out, length)];
       for (; numbers.length; ) {
-        let [time, count2] = numbers.splice(0, 2);
-        heard.push({ at: time, pitches: numbers.splice(0, count2) });
+        let [time, count3] = numbers.splice(0, 2);
+        heard.push(count3 < 0 ? { at: time, pitches: [], refused: !0 } : { at: time, pitches: numbers.splice(0, count3) });
       }
     }
     return heard;
@@ -954,25 +1155,30 @@ var Listener = class _Listener {
     return this.zero + soundSeconds;
   }
 }, MicrophoneEars = class {
-  chords = !1;
+  /** Whether strummed chords are checked. Without, these ears hear one note at a time and send the listener nothing that is due. */
+  chords;
   listener;
   now;
   openMicrophone;
+  /** The listener once it's listening, and the latest expectation, for a listener that starts later. */
+  listening = null;
+  latest = [[], void 0];
   /** `open` defaults to the page's own microphone; a page with other listeners passes a shared one. */
-  constructor(listener, now2, open = openMicrophone) {
-    this.listener = listener, this.now = now2, this.openMicrophone = open;
+  constructor(listener, now2, open = openMicrophone, { chords = !1 } = {}) {
+    this.listener = listener, this.now = now2, this.openMicrophone = open, this.chords = chords;
   }
   async open(hear, interrupted) {
     let listener = await this.listener(), clock = new SoundClock(), samples = 0, rate = 0, take = (sound) => {
       samples += sound.length, clock.arrived(samples / rate, this.now());
-      for (let h of listener.push(sound)) hear({ at: clock.at(h.at), pitches: h.pitches });
+      for (let h of listener.push(sound)) hear({ ...h, at: clock.at(h.at) });
     }, early = [], microphone = await this.openMicrophone((sound) => {
       rate ? take(sound) : early.push(sound);
     }, interrupted);
-    return listener.start(microphone.rate), rate = microphone.rate, early.forEach(take), microphone;
+    return listener.start(microphone.rate), rate = microphone.rate, this.chords && (this.listening = listener, listener.expect(...this.latest)), early.forEach(take), microphone;
   }
-  /** Not needed to hear single notes. */
-  expect() {
+  /** Only needed to check chords: single notes are heard without it. */
+  expect(pitches, chords) {
+    this.chords && (this.latest = [[...pitches], chords], this.listening?.expect(pitches, chords));
   }
 };
 
@@ -988,7 +1194,13 @@ var round = (n2) => Math.round(n2 * 100) / 100, stepPacer = {
 };
 
 // src/practice/pretend.ts
-var PLAYERS = { "Plays well": { off: 0.03, misses: 0, wrong: 0 }, "Plays unevenly": { off: 0.13, misses: 0.08, wrong: 0.05 }, Struggles: { off: 0.22, misses: 0.45, wrong: 0.2 } }, Pretend = class {
+var PLAYERS = {
+  "Plays well": { off: 0.03, misses: 0, wrong: 0, upStrums: !1 },
+  "Plays unevenly": { off: 0.13, misses: 0.08, wrong: 0.05, upStrums: !1 },
+  Struggles: { off: 0.22, misses: 0.45, wrong: 0.2, upStrums: !1 },
+  /** Plays well, and strums each chord down, then back up halfway to the next. */
+  "Strums down and up": { off: 0.03, misses: 0, wrong: 0, upStrums: !0 }
+}, STRUM_GAP = { least: 0.015, most: 0.03 }, Pretend = class {
   chords = !0;
   player = "Plays well";
   hear = null;
@@ -996,48 +1208,78 @@ var PLAYERS = { "Plays well": { off: 0.03, misses: 0, wrong: 0 }, "Plays unevenl
   plans = [];
   round = "";
   ready = 0;
+  /** Strums of a chord so far this round, and the rules the listener checks the one due by. */
+  strums = 0;
+  counting = "";
+  rules = null;
   now;
   sound;
-  constructor(now2, sound) {
-    this.now = now2, this.sound = sound;
+  random;
+  players;
+  /** `sound` plays a pitch, `after` seconds from now. `random` is Math.random unless a test gives a seeded one.
+   * `players` are those it can be, by name. */
+  constructor(now2, sound, random = () => Math.random(), players = PLAYERS) {
+    this.now = now2, this.sound = sound, this.random = random, this.players = players;
   }
   async open(hear) {
     return this.hear = hear, { close: () => {
       this.hear = null;
     } };
   }
-  expect(pitches) {
-    pitches.join() !== this.due.join() && (this.ready = this.now() + 0.45), this.due = pitches;
+  expect(pitches, chords) {
+    pitches.join() !== this.due.join() && (this.ready = this.now() + 0.45), this.due = pitches, this.rules = chords?.rules ?? null;
   }
   /** Call after each snapshot has been sent out, never while one is. */
   play(s) {
     if (!this.hear || s.screen !== "playing" || s.paused || !s.song) {
-      s.screen !== "playing" && (this.round = "");
+      s.screen !== "playing" && (this.round = this.counting = "");
       return;
     }
-    let now2 = this.now(), p = PLAYERS[this.player];
-    if (s.round.mode === "waits") {
-      this.due.length && now2 >= this.ready && s.position >= (s.song.notes[s.marks.findIndex((m) => !m)]?.start ?? 0) - 0.05 && (this.ready = now2 + 0.45, this.pluck(now2, [...this.due]));
+    let now2 = this.now(), p = this.players[this.player] ?? PLAYERS["Plays well"], key2 = `${s.song.title} ${s.roundNumber}`;
+    if (`${s.round.mode} ${key2}` !== this.counting && (this.counting = `${s.round.mode} ${key2}`, this.strums = 0), s.round.mode === "waits") {
+      this.due.length && now2 >= this.ready && s.position >= (s.song.notes[s.marks.findIndex((m) => !m)]?.start ?? 0) - 0.05 && (this.ready = now2 + (this.pluck(now2, [...this.due], !1) ? 1.5 : 0.45));
       return;
     }
-    let beat = 60 / s.song.tempo / s.round.speed, key2 = `${s.song.title} ${s.roundNumber}`;
+    let beat = 60 / s.song.tempo / s.round.speed;
     if (key2 !== this.round) {
       this.round = key2;
       let wobble = /* @__PURE__ */ new Map();
       this.plans = s.song.notes.flatMap((n2) => {
-        wobble.has(n2.start) || wobble.set(n2.start, Math.random() < p.misses ? null : (Math.random() + Math.random() - 1) * p.off * 1.6);
+        wobble.has(n2.start) || wobble.set(n2.start, this.random() < p.misses ? null : (this.random() + this.random() - 1) * p.off * 1.6);
         let off = wobble.get(n2.start);
-        return off === null ? [] : [{ at: n2.start + off / beat, pitch: n2.pitch + (Math.random() < p.wrong ? 1 : 0) }];
-      }).sort((a, b) => a.at - b.at);
+        if (off === null) return [];
+        let wrong = this.random() < p.wrong;
+        return [{ at: n2.start + off / beat, pitch: n2.pitch + (wrong ? 1 : 0), wrong }];
+      }).sort((a, b) => a.at - b.at), p.upStrums && this.plans.push(...this.upStrums(s.song.notes, wobble, beat)), this.plans.sort((a, b) => a.at - b.at);
     }
     for (; this.plans.length && this.plans[0].at <= s.position; ) {
-      let { at } = this.plans[0], together = [];
-      for (; this.plans.length && this.plans[0].at === at; ) together.push(this.plans.shift().pitch);
-      this.pluck(now2 - (s.position - at) * beat, together);
+      let { at } = this.plans[0], together = [], wrong = !1, up = !1;
+      for (; this.plans.length && this.plans[0].at === at; ) {
+        let plan3 = this.plans.shift();
+        together.push(plan3.pitch), wrong ||= plan3.wrong, up ||= !!plan3.up;
+      }
+      this.pluck(now2 - (s.position - at) * beat, up ? together.reverse() : together, wrong, up);
     }
   }
-  pluck(at, pitches) {
-    pitches.forEach(this.sound), this.hear({ at, pitches });
+  /** Each chord played, strummed again from the thinnest string, halfway to the next notes (or through its own length, at the end). */
+  upStrums(notes, wobble, beat) {
+    return [...wobble].flatMap(([start2, off]) => {
+      let chord = notes.filter((n2) => n2.start === start2);
+      if (off === null || chord.length < 2) return [];
+      let next2 = notes.find((n2) => n2.start > start2)?.start ?? start2 + Math.max(...chord.map((n2) => n2.length));
+      return chord.map((n2) => ({ at: (start2 + next2) / 2 + off / beat, pitch: n2.pitch, wrong: !1, up: !0 }));
+    });
+  }
+  /** True if the listener would have refused it. */
+  pluck(at, pitches, wrong, up = !1) {
+    if (pitches.length < 2) {
+      for (let pitch of pitches) this.sound(pitch);
+      return this.hear({ at, pitches }), !1;
+    }
+    let style = this.players[this.player], how = !wrong && !up && style?.strum ? style.strum(this.strums++, pitches, this.rules) : null, refused = wrong || !!how?.refused, after = 0;
+    return (how?.sounds ?? pitches).forEach((pitch, i) => {
+      i && (after += STRUM_GAP.least + this.random() * (STRUM_GAP.most - STRUM_GAP.least)), this.sound(pitch, after);
+    }), this.hear(refused ? { at, pitches: [], refused: !0 } : { at, pitches }), refused;
   }
 };
 
@@ -1047,6 +1289,7 @@ var simpleScorer = {
     if (fact.kind === "wrong") return null;
     if (fact.kind === "cannotTell") return { note: fact.note, good: null, why: "notJudged" };
     if (fact.kind === "missed") return { note: fact.note, good: 0, why: "missed" };
+    if (fact.kind === "wrongChord") return { note: fact.note, good: 0, why: "wrongChord" };
     let off = Math.abs(fact.lateBy);
     return round2.mode === "waits" || off <= 0.08 ? { note: fact.note, good: 1, why: "right" } : { note: fact.note, good: off <= 0.15 ? 0.7 : 0.4, why: fact.lateBy < 0 ? "early" : "late" };
   },
@@ -1057,6 +1300,11 @@ var simpleScorer = {
     return Math.round(100 * Math.max(0, earned - wrong * 0.25) / marks.length);
   }
 };
+
+// src/practice/views/chord-marks.ts
+function wordsShownOn(notes) {
+  return notes.map((n2, i) => !notes.some((m, j) => j !== i && m.start === n2.start && (m.string < n2.string || m.string === n2.string && j < i)));
+}
 
 // src/practice/views/menus.ts
 function make(tag, css = "", ...children) {
@@ -1090,6 +1338,7 @@ var tab_default = `/* Colours, type and glow come from shared/themes.ts, so noth
 .screen .note rect{fill:var(--note)}.screen .fret{font-weight:700;fill:var(--noteInk)}.screen .mark{font-weight:650;fill:var(--ink);stroke:var(--back);stroke-width:5;stroke-linejoin:round;paint-order:stroke}
 .screen .note.right rect{fill:var(--good);filter:drop-shadow(0 0 var(--glow) var(--good))}.screen .note.right .mark{fill:var(--good)}/* Green says it, and the word would run into the next note. */.screen .note.right[data-narrow] .mark{display:none}.screen .note.early rect,.screen .note.late rect{fill:var(--ink)}
 .screen .note.missed rect,.screen .note.notJudged rect{fill:var(--panel);stroke:var(--soft);stroke-dasharray:4 4}.screen .note.missed .fret,.screen .note.notJudged .fret{fill:var(--soft)}
+.screen .note.wrongChord rect{fill:var(--sharp)}.screen .note.wrongChord .mark{fill:var(--sharp)}
 .screen .ghost rect{fill:var(--back);stroke:var(--ink);stroke-width:2.5;stroke-dasharray:6 4}.screen .ghost text{font-weight:700;fill:var(--ink)}
 .screen .help{position:absolute;right:0;bottom:0;display:flex;gap:10px;align-items:center}.screen .help button{background:var(--back)}.screen .help button[hidden]{display:none}.screen .heard{margin:0!important;padding:4px 14px;border-radius:var(--round);background:var(--panel);color:var(--ink);font-size:19px;font-weight:600}.screen .heard:empty{display:none}
 .screen .count{position:absolute;inset:0;display:grid;place-items:center;font-size:min(34vh,130px);font-weight:750;pointer-events:none;text-shadow:0 0 calc(var(--glow) * 3) var(--back),0 0 var(--glow) var(--back)}
@@ -1097,9 +1346,18 @@ var tab_default = `/* Colours, type and glow come from shared/themes.ts, so noth
 `;
 
 // src/practice/views/words.ts
-var MARK = { right: "Right", early: "Early", late: "Late", missed: "Missed", notJudged: "Not scored" }, speed = (r) => r.mode === "waits" ? "Waits for you" : r.speed === 1 ? "Full speed" : `${Math.round(r.speed * 100)}% speed`, NOTES = ["C", "C\u266F", "D", "D\u266F", "E", "F", "F\u266F", "G", "G\u266F", "A", "A\u266F", "B"], name = (pitch) => NOTES[pitch % 12];
-function heardText(pitches, due2) {
+var MARK = {
+  right: "Right",
+  early: "Early",
+  late: "Late",
+  missed: "Missed",
+  notJudged: "Not scored",
+  // Approved by Matt (2026-12-17).
+  wrongChord: "Wrong chord"
+}, speed = (r) => r.mode === "waits" ? "Waits for you" : r.speed === 1 ? "Full speed" : `${Math.round(r.speed * 100)}% speed`, NOTES = ["C", "C\u266F", "D", "D\u266F", "E", "F", "F\u266F", "G", "G\u266F", "A", "A\u266F", "B"], name = (pitch) => NOTES[pitch % 12];
+function heardText(pitches, due2, refusedChord = !1) {
   if (!pitches) return "";
+  if (refusedChord) return "Again";
   let heard = pitches.map(Math.round);
   if (!heard.length) return "Not sure which note that was";
   let same = heard.length === 1 && due2.find((d) => d % 12 === heard[0] % 12);
@@ -1153,6 +1411,8 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
   /** The speed the spacing is for. */
   speed = 1;
   beat = 60;
+  /** The notes whose mark is put in words: each single note, and one note of each chord (chord-marks.ts). */
+  worded = [];
   constructor(place, actions) {
     this.place = place, this.actions = actions;
     let style = make("style", "", tab_default);
@@ -1174,7 +1434,7 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
     let pace = s.round.mode === "waits" ? WAITING : Math.min(1, s.round.speed), moved = pace !== this.speed;
     this.speed = pace, s.song !== this.song ? (this.song = s.song, this.build(s.song)) : moved && (this.width = 0, this.layOut()), s.marks.forEach((m, i) => {
       let b = this.parts.blocks[i], look2 = `note ${m ? m.why : ""}`, label = b.lastElementChild;
-      b.getAttribute("class") !== look2 && (b.setAttribute("class", look2), label.textContent = m ? MARK[m.why] : "");
+      b.getAttribute("class") !== look2 && (b.setAttribute("class", look2), label.textContent = m && this.worded[i] ? MARK[m.why] : "");
     }), this.move(s), this.words(s);
   }
   build(song) {
@@ -1182,9 +1442,9 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
       let g = svg("g", { class: "note" });
       return g.append(svg("rect", { rx: 7 }), svg("text", { class: "fret", "text-anchor": "middle" }, String(n2.fret)), svg("text", { class: "mark" })), g;
     });
-    moving.append(...blocks);
-    let title = make("h1", "", song.title), tempo = make("p", "speed"), heard = make("p", "heard"), skip = button("Skip this note", () => this.actions.skip()), count2 = make("div", "count"), message = make("div", "message"), controls = make("div", "buttons");
-    message.setAttribute("role", "status"), heard.setAttribute("role", "status"), board.append(lanes, make("div", "help", heard, skip), count2, message), this.parts = { lanes, moving, ghost, blocks, title, speed: tempo, heard, skip, board, count: count2, message, controls }, this.screen.replaceChildren(make("section", "play", make("header", "", title, tempo), board, controls)), this.said = "", this.width = this.height = 0, this.layOut();
+    moving.append(...blocks), this.worded = wordsShownOn(song.notes);
+    let title = make("h1", "", song.title), tempo = make("p", "speed"), heard = make("p", "heard"), skip = button("Skip this note", () => this.actions.skip()), count3 = make("div", "count"), message = make("div", "message"), controls = make("div", "buttons");
+    message.setAttribute("role", "status"), heard.setAttribute("role", "status"), board.append(lanes, make("div", "help", heard, skip), count3, message), this.parts = { lanes, moving, ghost, blocks, title, speed: tempo, heard, skip, board, count: count3, message, controls }, this.screen.replaceChildren(make("section", "play", make("header", "", title, tempo), board, controls)), this.said = "", this.width = this.height = 0, this.layOut();
   }
   y(string) {
     return this.gap * (string - 0.1);
@@ -1211,25 +1471,25 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
       svg("text", { class: "name", x: 2, y: this.y(i + 1) + 6, "font-size": 16 }, names[song.strings - 1 - i] ?? "")
     ]).flat(), clip = svg("clipPath", { id: "lanes" });
     clip.append(svg("rect", { x: 24, y: 0, width, height }));
-    let window = svg("g", { "clip-path": "url(#lanes)" });
-    window.append(moving), moving.querySelectorAll(".bar").forEach((b) => b.remove());
+    let clipped = svg("g", { "clip-path": "url(#lanes)" });
+    clipped.append(moving), moving.querySelectorAll(".bar").forEach((b) => b.remove());
     for (let b = song.pickup; b <= song.length; b += song.beatsPerBar) moving.prepend(svg("path", { class: "bar", d: `M${b * beat - 4 * spread - 5} ${top}V${low}` }));
     blocks.forEach((g, i) => {
       let n2 = song.notes[i], x = n2.start * beat, [rect, fret, mark] = g.children, y = this.y(n2.string), wide = Math.max(20, n2.length * beat - 8 * spread), set = (e, to) => {
         for (let k in to) e.setAttribute(k, String(to[k]));
       };
       g.toggleAttribute("data-narrow", wide < 60), set(rect, { x, y: y - gap * 0.4, width: wide, height: gap * 0.8 }), set(fret, { x: x + Math.min(wide / 2, gap * 0.42), y: y + big * 0.35, "font-size": big }), set(mark, { x: x + 2, y: y - gap * 0.46, "font-size": small });
-    }), lanes.replaceChildren(clip, ...still, window, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }), ghost);
+    }), lanes.replaceChildren(clip, ...still, clipped, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }), ghost);
   }
   move(s) {
-    let { moving, ghost, count: count2, heard, skip } = this.parts, song = this.song;
+    let { moving, ghost, count: count3, heard, skip } = this.parts, song = this.song;
     moving.setAttribute("transform", `translate(${this.line - s.position * this.beat} 0)`);
     let next2 = s.marks.findIndex((m) => !m), due2 = next2 < 0 || s.screen !== "playing" ? [] : song.notes.filter((n2, i) => n2.start === song.notes[next2].start && !s.marks[i]), key2 = due2.map((n2) => `${n2.string}-${n2.fret}`).join() + this.width + this.gap;
     ghost.dataset.key !== key2 && (ghost.dataset.key = key2, ghost.replaceChildren(...due2.flatMap((n2) => [svg("rect", { x: this.line, y: this.y(n2.string) - this.gap * 0.42, width: this.gap * 0.84, height: this.gap * 0.84, rx: 8 }), svg("text", { x: this.line + this.gap * 0.42, y: this.y(n2.string) + this.gap * 0.18, "font-size": this.gap * 0.52, "text-anchor": "middle" }, String(n2.fret))])));
-    let said = s.screen === "playing" && !s.paused && !s.problem ? heardText(s.heard, due2.map((n2) => n2.pitch)) : "";
+    let said = s.screen === "playing" && !s.paused && !s.problem ? heardText(s.heard, due2.map((n2) => n2.pitch), s.refusedChord) : "";
     heard.textContent !== said && (heard.textContent = said), skip.hidden = !s.canSkip || s.paused || !!s.problem;
-    let left = s.round.mode === "keepsTime" && s.position < s.startsAt && s.screen === "playing" && !s.problem ? String(Math.ceil(s.startsAt - s.position)) : "", into = this.parts.message.querySelector(".count-in") ?? count2, shown2 = into === count2 ? left : left || "\xA0";
-    into.textContent !== shown2 && (into.textContent = shown2), into !== count2 && count2.textContent && (count2.textContent = "");
+    let left = s.round.mode === "keepsTime" && s.position < s.startsAt && s.screen === "playing" && !s.problem ? String(Math.ceil(s.startsAt - s.position)) : "", into = this.parts.message.querySelector(".count-in") ?? count3, shown2 = into === count3 ? left : left || "\xA0";
+    into.textContent !== shown2 && (into.textContent = shown2), into !== count3 && count3.textContent && (count3.textContent = "");
   }
   words(s) {
     let { title, speed: tempo, message, controls } = this.parts, state = JSON.stringify([s.screen, s.round, s.roundNumber, s.result, s.rest, s.paused, s.problem, s.listening]);
@@ -1274,7 +1534,7 @@ var WordsView = class {
     return [
       `Round ${Math.max(1, s.roundNumber)}, ${speed(s.round)}`,
       s.problem ? problemText(s.problem, s.listening === "starting") : s.paused ? pausedText(s.listening === "starting") : s.result ? `${s.result.score}%. ${nextRound(s.result.of, s.result.next)}` : due2.length ? `Play ${due2.map((n2) => `string ${n2.string}, ${n2.fret ? `fret ${n2.fret}` : "open"}`).join(" with ")}` : "",
-      s.result || s.paused ? "" : heardText(s.heard, due2.map((n2) => n2.pitch)),
+      s.result || s.paused ? "" : heardText(s.heard, due2.map((n2) => n2.pitch), s.refusedChord),
       last && !s.result ? `Last note: ${MARK[last.why]}` : ""
     ].filter(Boolean);
   }
@@ -1288,28 +1548,28 @@ var VIEWS = {
 
 // src/practice/page.ts
 var $ = (id) => document.getElementById(id), now = () => performance.now() / 1e3, audio = null;
-function pluck(pitch) {
+function pluck(pitch, after = 0) {
   if (!$("sound").checked) return;
   audio ??= new AudioContext(), audio.resume();
-  let out = audio.createGain(), t = audio.currentTime, hz4 = 440 * 2 ** ((pitch - 69) / 12);
+  let out = audio.createGain(), t = audio.currentTime + after, hz4 = 440 * 2 ** ((pitch - 69) / 12);
   out.gain.setValueAtTime(0.16, t), out.gain.exponentialRampToValueAtTime(1e-3, t + 1.3), out.connect(audio.destination);
   for (let [k, level] of [[1, 1], [2, 0.5], [3, 0.3], [4, 0.15]]) {
     let o = audio.createOscillator(), g = audio.createGain();
     o.frequency.value = hz4 * k, g.gain.value = level, o.connect(g).connect(out), o.start(t), o.stop(t + 1.3);
   }
 }
-function startGame(place, { library: library2, openMicrophone: openMicrophone2, awake: awake2, debug: debug2, news, record }) {
-  let player = new Pretend(now, pluck), YOU = "You, with the microphone", loading = null, you = new MicrophoneEars(() => loading ??= fetch("listener_wasm.wasm").then(async (a) => {
+function startGame(place, { library: library2, openMicrophone: openMicrophone2, awake: awake2, debug: debug2, news, record, players = {} }) {
+  let pretenders = { ...PLAYERS, ...players }, player = new Pretend(now, pluck, void 0, pretenders), YOU = "You, with the microphone", loading = null, you = new MicrophoneEars(() => loading ??= fetch("listener_wasm.wasm").then(async (a) => {
     if (!a.ok) throw new Error(`The listener didn't load: ${a.status}`);
     return Listener.load(await a.arrayBuffer());
   }).catch((e) => {
     throw loading = null, Object.assign(new Error(String(e)), { name: "ListenerError" });
-  }), now, openMicrophone2), playing = you, ears = {
+  }), now, openMicrophone2, { chords: !0 }), playing = you, ears = {
     get chords() {
       return playing.chords;
     },
     open: (hear, interrupted) => playing.open(hear, interrupted),
-    expect: (pitches) => playing.expect(pitches)
+    expect: (pitches, chords) => playing.expect(pitches, chords)
   }, delay = new Delay({ read: () => localStorage.getItem("delay"), write: (t) => localStorage.setItem("delay", t) }), scorer = {
     mark: (fact, round2) => simpleScorer.mark(fact, round2),
     score(facts, song, round2) {
@@ -1331,10 +1591,10 @@ function startGame(place, { library: library2, openMicrophone: openMicrophone2, 
       return playing === you ? delay.seconds : 0;
     }, learn: (late) => playing === you ? delay.learn(late) : 0 },
     stayAwake: (heard) => awake2.update(heard, performance.now())
-  }, (s) => {
+  }, guard((s) => {
     latest = s, stage?.show(s), news(s);
-  });
-  stage = new Stage(place, controller);
+  }));
+  stage = new Stage(place, controller, { report, fallback: Object.values(VIEWS)[0] });
   let SPEEDS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5], menu2 = $("speed");
   menu2.append(new Option("Automatic", ""), new Option("Waits for you", "waits"), ...SPEEDS.map((s) => new Option(`${Math.round(s * 100)}%`, String(s)))), menu2.onchange = () => controller.setSpeed(menu2.value ? menu2.value === "waits" ? { mode: "waits" } : { mode: "keepsTime", speed: Number(menu2.value) } : null);
   let RESTS = [["Keep going", "0"], ["Short break", "4"], ["Long break", "10"], ["Wait for me", "tap"]], rest = $("rest");
@@ -1353,6 +1613,22 @@ function startGame(place, { library: library2, openMicrophone: openMicrophone2, 
     } catch {
     }
   }, useRest();
+  let saved = (name2) => {
+    try {
+      return localStorage.getItem(name2);
+    } catch {
+      return null;
+    }
+  }, level = $("chordStrictness");
+  level.value = readStrictness(saved("chordStrictness"));
+  let useLevel = () => controller.setStrictness(readStrictness(level.value));
+  level.onchange = () => {
+    useLevel();
+    try {
+      localStorage.setItem("chordStrictness", level.value);
+    } catch {
+    }
+  }, useLevel();
   let pausedHere = !1;
   $("gear").addEventListener("click", () => {
     pausedHere = !!latest.song && !latest.paused && !latest.problem, pausedHere && controller.pause();
@@ -1363,11 +1639,11 @@ function startGame(place, { library: library2, openMicrophone: openMicrophone2, 
     let menu3 = $(id);
     menu3.replaceChildren(...names.map((n2) => new Option(n2))), menu3.onchange = () => choose(menu3.value);
   };
-  return fill("view", Object.keys(VIEWS), (name2) => stage.use(VIEWS[name2])), fill("player", [YOU, ...Object.keys(PLAYERS)], (name2) => {
+  return fill("view", [...Object.keys(VIEWS), ...debug2 ? [BROKEN] : []], (name2) => stage.use(name2 === BROKEN ? brokenView : VIEWS[name2])), fill("player", [YOU, ...Object.keys(pretenders)], (name2) => {
     let before = playing;
     name2 === YOU ? playing = you : (playing = player, player.player = name2), playing !== before && (controller.leave(), controller.pageHidden(), controller.pageShown());
   }), stage.show(latest), stage.use(Object.values(VIEWS)[0]), (function frame() {
-    controller.tick(), player.play(latest), requestAnimationFrame(frame);
+    requestAnimationFrame(frame), controller.tick(), player.play(latest);
   })(), controller;
 }
 
@@ -1649,6 +1925,16 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
   }
 };
 
+// src/shared/tunings.ts
+function tuned(instrument) {
+  return instrument.tunings?.length ? instrument.tunings.map((t) => ({ ...instrument, strings: t.strings, tuning: { name: t.name }, heads: instrument.heads.map((h) => ({ ...h })) })) : [{ ...instrument }];
+}
+var allTuned = (instruments3) => instruments3.flatMap((i) => tuned(i));
+function findTuned(all, instrument, tuning) {
+  let mine = all.filter((i) => i.name.toLowerCase() === instrument.toLowerCase());
+  return mine.find((i) => i.tuning?.name === tuning) ?? mine[0] ?? null;
+}
+
 // src/shared/voice.ts
 var RANGES = {
   decay: [0.3, 6],
@@ -1669,8 +1955,18 @@ function wear(name2, on = document.documentElement) {
   for (let [what, value] of Object.entries(THEMES[name2])) on.style.setProperty(`--${what}`, value);
 }
 
+// src/tuner/octave.ts
+var centsBetween = (hz4, reference) => 1200 * Math.log2(hz4 / reference);
+function strungAs(chosen, requested, cents, others) {
+  let target = chosen.strings[requested].hz, heard = target * 2 ** (cents / 1200);
+  return others.find((o) => {
+    let there = o.strings[requested]?.hz;
+    return !o.tuning || there === void 0 || Math.abs(centsBetween(there, target)) < 100 ? !1 : Math.abs(centsBetween(heard, there)) <= (there < target ? 250 : 50);
+  })?.tuning.name ?? null;
+}
+
 // src/tuner/controller.ts
-var WHY2 = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicrophone", NotFoundError: "noMicrophone" }, beginning = () => ({ requested: 0, done: [], phase: "tuning" }), checkBeginning = () => ({ requested: 0, done: [], phase: "checking" }), Controller2 = class {
+var WHY2 = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicrophone", NotFoundError: "noMicrophone" }, beginning = () => ({ requested: 0, done: [], phase: "tuning" }), checkBeginning = () => ({ requested: 0, done: [], phase: "checking" }), NOTICE_HOLD = 1e3, Controller2 = class {
   parts;
   publish;
   choices;
@@ -1680,12 +1976,18 @@ var WHY2 = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicroph
   heard = null;
   news = null;
   listening = "no";
+  /** The string being tuned, heard where another tuning has it; until it is heard otherwise. */
+  strung = null;
+  /** When the notice last fired. */
+  strungAt = 0;
+  /** The tuning last in use, kept while on an instrument with only one, such as a guitar. */
+  lastTuning;
   problem = "notStarted";
   /** Zero until the core has been started. */
   rate = 0;
   microphone;
   constructor(parts, publish) {
-    this.parts = parts, this.publish = publish, this.choices = parts.instruments.flatMap((instrument) => instrument.heads.map((head) => ({ instrument, head }))), this.choice = this.find(parts.headName), parts.headName && this.choice.head.name !== parts.headName && this.choice.head.formerly?.includes(parts.headName) && parts.remember(this.choice.head.name), this.microphone = new Listening(
+    this.parts = parts, this.publish = publish, this.choices = allTuned(parts.instruments).flatMap((instrument) => instrument.heads.map((head) => ({ instrument, head }))), this.lastTuning = parts.tuningName ?? null, this.choice = this.find(parts.headName, this.lastTuning), parts.headName && this.choice.head.name !== parts.headName && this.choice.head.formerly?.includes(parts.headName) && parts.remember(this.choice.head.name, this.tuning()), this.microphone = new Listening(
       (interrupted) => parts.openMicrophone((s) => this.hear(s), interrupted),
       (status, mic2, error) => {
         status === "starting" ? this.listening = "starting" : status === "on" ? this.listenAt(mic2.rate) : status === "off" ? (this.listening = "no", this.heard = null) : (this.listening = "no", this.heard = null, this.problem = status === "interrupted" ? "microphoneStopped" : WHY2[error.name] ?? "microphoneFailed"), this.send();
@@ -1710,18 +2012,26 @@ var WHY2 = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicroph
     this.listenAt(rate), this.send();
   }
   startOver() {
-    this.rate && this.parts.core.startOver(), this.mode = "tune", this.progress = beginning(), this.heard = this.news = null, this.send();
+    this.rate && this.parts.core.startOver(), this.mode = "tune", this.progress = beginning(), this.heard = this.news = this.strung = null, this.send();
   }
   /** Shows the check's start at once, so an earlier check's "finished" isn't reported again. */
   startCheck() {
-    this.rate && this.parts.core.startCheck(), this.mode = "check", this.progress = checkBeginning(), this.heard = this.news = null, this.send();
+    this.rate && this.parts.core.startCheck(), this.mode = "check", this.progress = checkBeginning(), this.heard = this.news = this.strung = null, this.send();
   }
   chooseString(string) {
     this.rate && this.parts.core.request(string), this.moveTo({ ...this.progress, requested: string }), this.send();
   }
-  chooseHead(name2) {
+  chooseHead(name2, tuning) {
+    this.change(this.find(name2, tuning === void 0 ? this.tuning() ?? this.lastTuning : tuning)), this.send();
+  }
+  chooseTuning(name2) {
+    this.change(this.find(this.choice.head.name, name2)), this.send();
+  }
+  /** To another head, tuning or both. Changing only the head keeps what has been tuned. Another
+   * tuning is another instrument, so the core starts again. */
+  change(choice) {
     let old = this.choice.instrument;
-    this.choice = this.find(name2), this.parts.remember(this.choice.head.name), this.choice.instrument !== old && (this.progress = this.mode === "check" ? checkBeginning() : beginning(), this.heard = this.news = null, this.rate && this.startCore(this.rate)), this.send();
+    this.choice = choice, this.lastTuning = this.tuning() ?? this.lastTuning, this.parts.remember(choice.head.name, this.tuning()), choice.instrument !== old && (this.progress = this.mode === "check" ? checkBeginning() : beginning(), this.heard = this.news = this.strung = null, this.rate && this.startCore(this.rate));
   }
   hear(sound) {
     if (this.listening !== "yes") return;
@@ -1729,10 +2039,18 @@ var WHY2 = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicroph
     let result = this.parts.core.push(sound);
     if (!result) return;
     let { state, progress } = result, old = this.progress, at = this.parts.now(), passed = progress.done.some((d, i) => d && !old.done[i]);
-    this.parts.stayAwake(state.kind !== "notSure" || passed), this.parts.recorder?.state(progress.requested, state), progress.requested !== old.requested && (this.moveTo(progress), progress.phase === "tuning" && (old.phase === "checking" ? this.news = { kind: "slipped", string: progress.requested, at } : old.phase === "tuning" && progress.done[old.requested] && (this.news = { kind: "inTune", string: old.requested, at }))), this.progress = progress, state.kind !== "notSure" && (this.heard = { reading: state, at }), this.send();
+    if (this.parts.stayAwake(state.kind !== "notSure" || passed), this.parts.recorder?.state(progress.requested, state), progress.requested !== old.requested && (this.moveTo(progress), progress.phase === "tuning" && (old.phase === "checking" ? this.news = { kind: "slipped", string: progress.requested, at } : old.phase === "tuning" && progress.done[old.requested] && (this.news = { kind: "inTune", string: old.requested, at }))), this.progress = progress, state.kind !== "notSure") {
+      let { instrument } = this.choice, tuning = strungAs(instrument, progress.requested, state.cents, this.tunings().filter((i) => i !== instrument));
+      tuning ? (this.strung = { tuning, set: this.tuning() }, this.strungAt = at) : this.strung && at - this.strungAt >= NOTICE_HOLD && (this.strung = null), this.heard = this.strung ? null : { reading: state, at };
+    }
+    this.send();
+  }
+  /** The chosen instrument in each of its tunings. */
+  tunings() {
+    return [...new Set(this.choices.map((c) => c.instrument))].filter((i) => i.name === this.choice.instrument.name);
   }
   moveTo(progress) {
-    progress.requested !== this.progress.requested && (this.heard = this.news = null), this.progress = progress;
+    progress.requested !== this.progress.requested && (this.heard = this.news = this.strung = null), this.progress = progress;
   }
   listenAt(rate) {
     this.listening = "yes", this.problem = null, rate !== this.rate && this.startCore(rate), this.parts.stayAwake(!0);
@@ -1740,21 +2058,29 @@ var WHY2 = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicroph
   startCore(rate) {
     this.rate = rate, this.mode === "check" && (this.progress = checkBeginning(), this.heard = this.news = null), this.parts.core.start(this.choice.instrument, rate), this.parts.core.request(this.progress.requested), this.mode === "check" && this.parts.core.startCheck();
   }
-  find(name2) {
-    return this.choices.find((c) => c.head.name === name2) ?? this.choices.find((c) => name2 !== null && c.head.formerly?.includes(name2)) ?? this.choices[0];
+  /** By head, or a name it had before, and tuning; a missing or unknown tuning is the instrument's first. */
+  find(name2, tuning) {
+    let inTuning = (cs) => cs.find((c) => c.instrument.tuning?.name === tuning) ?? cs[0];
+    return inTuning(this.choices.filter((c) => c.head.name === name2)) ?? inTuning(this.choices.filter((c) => name2 !== null && c.head.formerly?.includes(name2))) ?? this.choices[0];
+  }
+  tuning() {
+    return this.choice.instrument.tuning?.name ?? null;
   }
   send() {
     let now2 = this.parts.now(), { heard, news, progress } = this;
     this.publish({
       ...this.choice,
-      headNames: this.choices.map((c) => c.head.name),
+      headNames: [...new Set(this.choices.map((c) => c.head.name))],
       progress,
+      tunings: this.tunings().flatMap((i) => i.tuning ? [i.tuning.name] : []),
       heard: heard && { reading: heard.reading, msAgo: now2 - heard.at },
       news: news && { kind: news.kind, string: news.string, msAgo: now2 - news.at },
       listening: this.listening,
       problem: this.problem,
       canStartOver: progress.phase !== "tuning" || progress.done.includes(!0),
-      mode: this.mode
+      mode: this.mode,
+      strungAs: this.strung,
+      lowGOffered: this.parts.lowGOffered?.() ?? !0
     });
   }
 };
@@ -1908,6 +2234,10 @@ footer .bar{height:10px;border-radius:0;margin:0 14px}
 /* On the tuner page, room under the buttons for the note about sound. */
 body:has(>main>.console) .console footer{margin-bottom:30px}
 }
+/* The string being tuned sounds where the other tuning has it: a notice, and no reading (docs/low-g-plan.md, "Manual only"). */
+#strung{margin:6px 0;text-align:center;text-wrap:balance}
+/* With nothing to say it stays in the page, out of the way, so its words are announced when they come. */
+#strung:empty{position:absolute;margin:0}
 `;
 
 // src/tuner/views/problem-text.ts
@@ -1927,54 +2257,6 @@ function problemText2(problem, pluck2, checking = !1) {
   }
 }
 var canTryAgain = (problem) => problem === "microphoneBlocked" || problem === "microphoneStopped" || problem === "microphoneFailed";
-
-// src/tuner/views/controls.ts
-var Controls = class {
-  menu = document.createElement("select");
-  start = document.createElement("button");
-  again = document.createElement("button");
-  names = "";
-  constructor(actions) {
-    this.menu.id = "instrument", this.menu.setAttribute("aria-label", "Instrument"), this.start.id = "start", this.start.textContent = "Start tuning", this.again.id = "again", this.again.textContent = "Start over", this.menu.onchange = () => actions.chooseHead(this.menu.value), this.start.onclick = () => actions.start(), this.again.onclick = () => actions.startOver();
-  }
-  show(s) {
-    this.names !== s.headNames.join() && (this.names = s.headNames.join(), this.menu.replaceChildren(...s.headNames.map((n2) => new Option(n2)))), this.menu.value !== s.head.name && (this.menu.value = s.head.name);
-    let checking = s.mode === "check";
-    this.menu.hidden = checking, this.start.textContent = checking ? "Try again" : "Start tuning", this.start.hidden = checking ? !canTryAgain(s.problem) : s.listening === "yes", this.start.disabled = s.listening === "starting", this.again.hidden = checking || !s.canStartOver;
-  }
-};
-function chooseByTouch(picture2, actions) {
-  let pick = (e) => {
-    let s = e.target.closest("[data-string]")?.dataset.string;
-    s !== void 0 && actions.chooseString(Number(s));
-  };
-  picture2.addEventListener("click", pick), picture2.addEventListener("keydown", (e) => {
-    (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pick(e));
-  });
-}
-
-// src/shared/instrument-drawing.ts
-var OUTLINES = {
-  open: "M130 300C129 282 122 271 112 262Q109 259 109 255L99 59Q99 52 106 52C142 49 152 33 180 33C208 33 218 49 254 52Q261 52 261 59L251 255Q251 259 248 262C238 271 231 282 230 300",
-  crown: "M130 300C130 268 106 262 105 240L98 62Q98 54 108 54C140 54 160 46 172 37Q180 32 188 37C200 46 220 54 252 54Q262 54 262 62L255 240C254 262 230 268 230 300",
-  inline: "M130 300C130 278 104 278 112 256L187 47C198 8 258 6 264 50C267 80 238 84 236 108C234 146 258 190 257 226C256 250 230 256 230 300"
-}, NECK_EDGES = "M130 300L124 560M230 300L236 560", NECK = "M130 300L124 560H236L230 300Z", halfNeck = (y) => 50 + 6 * (y - 300) / 260, FRETS = [352, 402, 449, 494, 536], DOT = { x: 180, y: 515 }, fretLine = (y, dy = 0) => {
-  let w = halfNeck(y);
-  return `M${180 - w} ${y + dy}H${180 + w}`;
-}, FRET_LINES = FRETS.map((y) => fretLine(y)).join(""), nutBox = (thick, spare = 2) => `x="${180 - 100 / 2 - spare}" y="${300 - thick / 2}" width="${100 + 2 * spare}" height="${thick}"`;
-function layout(strings, head) {
-  let n2 = strings;
-  return Array.from({ length: n2 }, (_, i) => {
-    let nutX = 138 + 84 * i / (n2 - 1), endX = 133 + 94 * i / (n2 - 1);
-    if (head.shape === "inline") {
-      let postX2 = 143 + 69 * i / (n2 - 1), postY2 = 238 - 192 * i / (n2 - 1);
-      return { postX: postX2, postY: postY2, postRadius: 8, stringX: postX2, pegX: postX2 - 49, pegY: postY2 - 17.6, pegAngle: 19.8, nutX, endX, side: "left" };
-    }
-    let left = head.left.includes(i), side = left ? head.left : head.right, up = side.indexOf(i), open = head.shape === "open", postX = open ? 134 - up : 126 + 4 * up, pegX = open ? 82 - 2.7 * up : 74, postY = open ? 232 - 63 * up : 205 - 95 * up, mirror = (x) => left ? x : 360 - x;
-    return { postX: mirror(postX), postY, postRadius: 11, stringX: mirror(postX + (open ? 6 : 0)), pegX: mirror(pegX), pegY: postY, pegAngle: left ? 0 : 180, nutX, endX, side: left ? "left" : "right" };
-  });
-}
-var stringLine = (p) => `M${p.stringX} ${p.postY}L${p.nutX} 300L${p.endX} 560`, headParts = (strings, head) => ({ outline: OUTLINES[head.shape], places: layout(strings, head) });
 
 // src/tuner/views/headstock-picture.ts
 function needle(cents) {
@@ -2007,12 +2289,6 @@ function noteName(hz4) {
 }
 var heardHz = (target, cents) => target * 2 ** (cents / 1200), stringNumber = (instrument, i) => instrument.strings.length - i;
 
-// src/tuner/views/shown.ts
-var GAP_MS = 250;
-function shown(heard) {
-  return heard ? heard.reading.kind === "notMoving" ? { last: null, live: !1, checkPeg: !0, secondsAgo: 0 } : { last: picture(heard.reading), live: heard.msAgo < GAP_MS, checkPeg: !1, secondsAgo: Math.floor(heard.msAgo / 1e3) } : { last: null, live: !1, checkPeg: !1, secondsAgo: 0 };
-}
-
 // src/tuner/views/words.ts
 var NEWS_MS = 2500;
 function instructions(s, shown2, sounding) {
@@ -2028,6 +2304,64 @@ function instructions(s, shown2, sounding) {
 var centsText = (cents) => `${cents > 0 ? "+" : "\u2212"}${Math.abs(cents).toFixed(0)}\xA2`, readingText = (p) => p.look === "inTune" ? "IN TUNE \u2713" : `${p.look === "flat" ? "FLAT" : "SHARP"} \u2022 ${centsText(p.cents).replace("\xA2", " cents")}`, agoText = (seconds) => seconds < 1 ? "just now" : seconds < 60 ? `${seconds}s ago` : "a while ago";
 function say(e, text2) {
   e.textContent !== text2 && (e.textContent = text2);
+}
+var strungText = (tuning, set, offered) => offered ? `Heard a ${tuning} string, but the G string setting says ${set}.` : `Heard a ${tuning} string. If yours is ${tuning}, turn on Offer Low G strings in the game's settings.`;
+
+// src/tuner/views/controls.ts
+var Controls = class {
+  menu = document.createElement("select");
+  start = document.createElement("button");
+  again = document.createElement("button");
+  /** Says the string sounds as another tuning has it. Always in the page, with words only when there is
+   * something to say, so screen readers announce them. */
+  strung = document.createElement("p");
+  names = "";
+  constructor(actions) {
+    this.menu.id = "instrument", this.menu.setAttribute("aria-label", "Instrument"), this.start.id = "start", this.start.textContent = "Start tuning", this.again.id = "again", this.again.textContent = "Start over", this.menu.onchange = () => actions.chooseHead(this.menu.value), this.start.onclick = () => actions.start(), this.again.onclick = () => actions.startOver(), this.strung.id = "strung", this.strung.setAttribute("role", "status");
+  }
+  show(s) {
+    this.names !== s.headNames.join() && (this.names = s.headNames.join(), this.menu.replaceChildren(...s.headNames.map((n2) => new Option(n2)))), this.menu.value !== s.head.name && (this.menu.value = s.head.name);
+    let checking = s.mode === "check";
+    this.menu.hidden = checking, this.start.textContent = checking ? "Try again" : "Start tuning", this.start.hidden = checking ? !canTryAgain(s.problem) : s.listening === "yes", this.start.disabled = s.listening === "starting", this.again.hidden = checking || !s.canStartOver, say(this.strung, s.strungAs ? strungText(s.strungAs.tuning, s.strungAs.set, s.lowGOffered) : "");
+  }
+};
+function chooseByTouch(picture2, actions) {
+  let pick2 = (e) => {
+    let s = e.target.closest("[data-string]")?.dataset.string;
+    s !== void 0 && actions.chooseString(Number(s));
+  };
+  picture2.addEventListener("click", pick2), picture2.addEventListener("keydown", (e) => {
+    (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pick2(e));
+  });
+}
+
+// src/shared/instrument-drawing.ts
+var OUTLINES = {
+  open: "M130 300C129 282 122 271 112 262Q109 259 109 255L99 59Q99 52 106 52C142 49 152 33 180 33C208 33 218 49 254 52Q261 52 261 59L251 255Q251 259 248 262C238 271 231 282 230 300",
+  crown: "M130 300C130 268 106 262 105 240L98 62Q98 54 108 54C140 54 160 46 172 37Q180 32 188 37C200 46 220 54 252 54Q262 54 262 62L255 240C254 262 230 268 230 300",
+  inline: "M130 300C130 278 104 278 112 256L187 47C198 8 258 6 264 50C267 80 238 84 236 108C234 146 258 190 257 226C256 250 230 256 230 300"
+}, NECK_EDGES = "M130 300L124 560M230 300L236 560", NECK = "M130 300L124 560H236L230 300Z", halfNeck = (y) => 50 + 6 * (y - 300) / 260, FRETS = [352, 402, 449, 494, 536], DOT = { x: 180, y: 515 }, fretLine = (y, dy = 0) => {
+  let w = halfNeck(y);
+  return `M${180 - w} ${y + dy}H${180 + w}`;
+}, FRET_LINES = FRETS.map((y) => fretLine(y)).join(""), nutBox = (thick, spare = 2) => `x="${180 - 100 / 2 - spare}" y="${300 - thick / 2}" width="${100 + 2 * spare}" height="${thick}"`;
+function layout(strings, head) {
+  let n2 = strings;
+  return Array.from({ length: n2 }, (_, i) => {
+    let nutX = 138 + 84 * i / (n2 - 1), endX = 133 + 94 * i / (n2 - 1);
+    if (head.shape === "inline") {
+      let postX2 = 143 + 69 * i / (n2 - 1), postY2 = 238 - 192 * i / (n2 - 1);
+      return { postX: postX2, postY: postY2, postRadius: 8, stringX: postX2, pegX: postX2 - 49, pegY: postY2 - 17.6, pegAngle: 19.8, nutX, endX, side: "left" };
+    }
+    let left = head.left.includes(i), side = left ? head.left : head.right, up = side.indexOf(i), open = head.shape === "open", postX = open ? 134 - up : 126 + 4 * up, pegX = open ? 82 - 2.7 * up : 74, postY = open ? 232 - 63 * up : 205 - 95 * up, mirror = (x) => left ? x : 360 - x;
+    return { postX: mirror(postX), postY, postRadius: 11, stringX: mirror(postX + (open ? 6 : 0)), pegX: mirror(pegX), pegY: postY, pegAngle: left ? 0 : 180, nutX, endX, side: left ? "left" : "right" };
+  });
+}
+var stringLine = (p) => `M${p.stringX} ${p.postY}L${p.nutX} 300L${p.endX} 560`, headParts = (strings, head) => ({ outline: OUTLINES[head.shape], places: layout(strings, head) });
+
+// src/tuner/views/shown.ts
+var GAP_MS = 250;
+function shown(heard) {
+  return heard ? heard.reading.kind === "notMoving" ? { last: null, live: !1, checkPeg: !0, secondsAgo: 0 } : { last: picture(heard.reading), live: heard.msAgo < GAP_MS, checkPeg: !1, secondsAgo: Math.floor(heard.msAgo / 1e3) } : { last: null, live: !1, checkPeg: !1, secondsAgo: 0 };
 }
 
 // src/tuner/views/console-view.ts
@@ -2064,7 +2398,7 @@ var END_CENTS = 50, LIGHTS = 20, CROP = { x: 36, y: 8, width: 288, height: 532 }
         <i class="elbow"></i><i class="elbow right"></i><div class="bars"><i></i><i></i><i></i><i></i></div>
         <p id="caption" role="status"></p><div class="buttons"></div>
         <i class="elbow low"></i><i class="elbow low right"></i><i class="bar"></i>
-      </footer></div>`, this.find = (css) => place.querySelector(css), this.svg = place.querySelector("svg"), this.gauge = this.find('[aria-label="Pitch deviation"]'), this.find(".cap").after(this.controls.menu), this.find(".buttons").append(this.controls.start, this.controls.again), chooseByTouch(this.svg, actions);
+      </footer></div>`, this.find = (css) => place.querySelector(css), this.svg = place.querySelector("svg"), this.gauge = this.find('[aria-label="Pitch deviation"]'), this.find(".cap").after(this.controls.menu), this.find(".buttons").before(this.controls.strung), this.find(".buttons").append(this.controls.start, this.controls.again), chooseByTouch(this.svg, actions);
   }
   show(s) {
     let { instrument, progress } = s, now2 = shown(s.heard), string = progress.requested, target = instrument.strings[string];
@@ -2174,15 +2508,19 @@ var headstock_default = `/* Upright, the parts sit straight in the page's column
 .old .reading{fill:var(--soft);stroke:none;font-weight:500;transition:opacity .4s .6s}.live .old .reading{opacity:0;transition:none}.pill{fill:color-mix(in srgb,var(--now) 22%,var(--back));stroke-width:1.5}
 .waves{stroke-width:1.6;animation:ring 1s ease-in-out infinite alternate}@keyframes ring{from{opacity:.25}to{opacity:.9}}
 @media (prefers-reduced-motion:reduce){.waves{animation:none}.needle{transition:none}}
-.reading.long{font-size:10.5px}
+.reading.long{font-size:10.5px}.reading.longer{font-size:10px}
 
 /* A phone on its side: the drawing fills the height on the left, and everything else sits beside it. */
 @media (orientation:landscape) and (max-height:600px){
-.headstock{display:grid;flex:1 1 0;min-height:0;width:100%;max-width:52em;container-type:size;grid-template-columns:auto minmax(0,26em);grid-template-rows:1fr repeat(5,auto) 1fr;column-gap:32px;justify-content:center;justify-items:center;align-items:center}
+.headstock{display:grid;flex:1 1 0;min-height:0;width:100%;max-width:52em;container-type:size;grid-template-columns:auto minmax(0,26em);grid-template-rows:1fr repeat(6,auto) 1fr;column-gap:32px;justify-content:center;justify-items:center;align-items:center}
 .headstock>#picture{grid-area:1/1/-1;width:calc(100cqh * 360 / 560);height:100cqh;min-height:0;max-width:none;margin:0}
-.headstock>#instrument{grid-area:2/2}.headstock>#advice{grid-area:3/2;margin-top:0}.headstock>#caption{grid-area:4/2}.headstock>#again{grid-area:5/2}.headstock>#start{grid-area:6/2}
+.headstock>#instrument{grid-area:2/2}.headstock>#advice{grid-area:3/2;margin-top:0}.headstock>#caption{grid-area:4/2}.headstock>#strung{grid-area:5/2}.headstock>#again{grid-area:6/2}.headstock>#start{grid-area:7/2}
 .headstock>#again:not([hidden])+#start{margin-top:10px}
 }
+/* The string being tuned sounds where the other tuning has it: a notice, and no reading (docs/low-g-plan.md, "Manual only"). */
+#strung{margin:6px 0;text-align:center;text-wrap:balance}
+/* With nothing to say it stays in the page, out of the way, so its words are announced when they come. */
+#strung:empty{position:absolute;margin:0}
 `;
 
 // src/tuner/views/headstock-view.ts
@@ -2200,7 +2538,7 @@ var GAUGE = { pivot: 74, y: 452, radius: 80, spread: 60 }, HeadstockView = class
     this.controls = new Controls(actions), place.innerHTML = `<style>${headstock_default}</style><div class="headstock"><p id="advice"></p>
       <svg id="picture" role="group" aria-label="Tuning head" viewBox="0 0 360 ${560}"></svg><p id="caption" role="status"></p></div>`;
     let svg2 = this.svg = place.querySelector("svg"), root = place.querySelector(".headstock");
-    this.caption = place.querySelector("#caption"), this.advice = place.querySelector("#advice"), root.prepend(this.controls.menu), root.append(this.controls.again, this.controls.start), chooseByTouch(svg2, actions);
+    this.caption = place.querySelector("#caption"), this.advice = place.querySelector("#advice"), root.prepend(this.controls.menu), root.append(this.controls.strung, this.controls.again, this.controls.start), chooseByTouch(svg2, actions);
   }
   show(s) {
     this.controls.show(s), s.head !== this.head && this.draw(s.instrument, s.head), s.progress.requested !== this.requested && this.choose(s.progress.requested), this.mark("done", (i) => s.progress.done[i] ?? !1);
@@ -2244,7 +2582,7 @@ var GAUGE = { pivot: 74, y: 452, radius: 80, spread: 60 }, HeadstockView = class
         n2.style.transform = `rotate(${angle}deg)`;
       });
       let cents = centsText(p.cents), liveText = g.querySelector(".now .reading"), oldText = g.querySelector(".old .reading"), words = readingText(p);
-      liveText.textContent !== words && (liveText.textContent = words), liveText.classList.toggle("long", words.length > 16);
+      liveText.textContent !== words && (liveText.textContent = words), liveText.classList.toggle("long", words.length > 16), liveText.classList.toggle("longer", words.length > 18);
       let old = `[${p.look === "inTune" ? "in tune" : cents}] ${agoText(secondsAgo)}`;
       oldText.textContent !== old && (oldText.textContent = old);
     }
@@ -2392,6 +2730,12 @@ header .frame:has(>#instrument[hidden]){display:none}
 .neon .stage{grid-area:1/1/-1;align-self:stretch;min-height:0;margin-top:12px}
 .neon footer{grid-area:3/2;position:relative;bottom:auto;width:100%;margin-top:16px}
 }
+/* The string being tuned sounds where the other tuning has it: a notice, and no reading (docs/low-g-plan.md, "Manual only"). */
+#strung{margin:6px 0;text-align:center;text-wrap:balance}
+/* With nothing to say it stays in the page, out of the way, so its words are announced when they come. */
+#strung:empty{position:absolute;margin:0}
+/* With the notice, the footer stacks: the caption, then the notice. */
+.neon footer:has(#strung:not(:empty)){flex-direction:column;gap:6px;padding:10px 18px}
 `;
 
 // src/tuner/views/neon-view.ts
@@ -2406,7 +2750,7 @@ var CROP2 = { x: -14, y: 8, width: 388, height: 534 }, GAUGE2 = { pivot: 66, y: 
     this.controls = new Controls(actions), place.innerHTML = `<style>${neon_default}</style><div class="neon">
       <header><div class="frame"><i></i></div><p class="count"></p><p id="advice"></p></header>
       <div class="stage"><svg id="picture" role="group" aria-label="Tuning head" viewBox="${CROP2.x} ${CROP2.y} ${CROP2.width} ${CROP2.height}" preserveAspectRatio="xMidYMax meet"></svg></div>
-      <footer class="frame"><i></i><p id="caption" role="status"></p><div class="buttons"></div></footer></div>`, this.find = (css) => place.querySelector(css), this.root = this.find(".neon"), this.svg = place.querySelector("svg"), this.find("header .frame").append(this.controls.menu), this.find(".buttons").append(this.controls.start, this.controls.again), chooseByTouch(this.svg, actions);
+      <footer class="frame"><i></i><p id="caption" role="status"></p><div class="buttons"></div></footer></div>`, this.find = (css) => place.querySelector(css), this.root = this.find(".neon"), this.svg = place.querySelector("svg"), this.find("header .frame").append(this.controls.menu), this.find(".buttons").before(this.controls.strung), this.find(".buttons").append(this.controls.start, this.controls.again), chooseByTouch(this.svg, actions);
   }
   show(s) {
     let { instrument, progress } = s, now2 = shown(s.heard), string = progress.requested, target = instrument.strings[string];
@@ -2610,6 +2954,10 @@ body:has(>main>.terminal)>.quiet{font-size:11px;margin:6px 0 0}
 /* On the tuner page, room under the buttons for the note about sound. */
 body:has(>main>.terminal) .terminal footer{margin-bottom:30px}
 }
+/* The string being tuned sounds where the other tuning has it: a notice, and no reading (docs/low-g-plan.md, "Manual only"). */
+#strung{margin:6px 0;text-align:center;text-wrap:balance}
+/* With nothing to say it stays in the page, out of the way, so its words are announced when they come. */
+#strung:empty{position:absolute;margin:0}
 `;
 
 // src/tuner/views/terminal-view.ts
@@ -2636,7 +2984,7 @@ var CROP3 = { x: 20, y: 0, width: 320, height: 548 }, DIAL = { x: 12, y: 75, rad
       <footer><p id="caption" role="status"></p><div class="buttons"></div></footer>
       <svg class="glass" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <clipPath id="tube" clipPathUnits="objectBoundingBox"><path transform="scale(.01)" d="${TUBE}"/></clipPath><path d="${TUBE}"/></svg>
-    </div>`, this.find = (css) => place.querySelector(css), this.svg = place.querySelector("svg"), this.gauge = this.find('[aria-label="Pitch"]'), this.find(".menu").append(this.controls.menu), this.find(".buttons").append(this.controls.start, this.controls.again), chooseByTouch(this.svg, actions);
+    </div>`, this.find = (css) => place.querySelector(css), this.svg = place.querySelector("svg"), this.gauge = this.find('[aria-label="Pitch"]'), this.find(".menu").append(this.controls.menu), this.find(".buttons").before(this.controls.strung), this.find(".buttons").append(this.controls.start, this.controls.again), chooseByTouch(this.svg, actions);
   }
   show(s) {
     let { instrument, progress } = s, now2 = shown(s.heard), string = progress.requested, target = instrument.strings[string];
@@ -2713,7 +3061,7 @@ var TextView = class {
   controls;
   caption = document.createElement("p");
   constructor(place, actions) {
-    this.controls = new Controls(actions), this.caption.id = "caption", this.caption.setAttribute("role", "status"), place.append(this.controls.menu, this.caption, this.controls.again, this.controls.start);
+    this.controls = new Controls(actions), this.caption.id = "caption", this.caption.setAttribute("role", "status"), place.append(this.controls.menu, this.caption, this.controls.strung, this.controls.again, this.controls.start);
   }
   show(s) {
     this.controls.show(s);
@@ -2746,7 +3094,7 @@ var VIEWS2 = {
 function due(s) {
   if (s.checkAfter === "never") return !1;
   if (s.checkAfter === "every" || !s.head) return !0;
-  let instrument = s.head.instrument.toLowerCase(), wait = s.checkAfter * 36e5, quiets = (c) => c !== null && c.instrument.toLowerCase() === instrument && c.at <= s.now && s.now - c.at < wait;
+  let instrument = s.head.instrument.toLowerCase(), wait = s.checkAfter * 36e5, first = s.head.tunings?.[0], sameTuning = (c) => !s.tuning || (c.tuning ?? first) === s.tuning, quiets = (c) => c !== null && c.instrument.toLowerCase() === instrument && sameTuning(c) && c.at <= s.now && s.now - c.at < wait;
   return !quiets(s.checked) && !quiets(s.skipped);
 }
 
@@ -2766,8 +3114,7 @@ var ROUTES = {
   toSong: [{ if: "checkDue", go: "checkFirst" }, { go: "song" }],
   linkArrived: [{ if: "noHead", go: "choose" }, { if: "linkBroken", go: "linkProblem" }, { if: "otherInstrument", go: "warn" }, { go: "offer" }]
 }, ANYWHERE = {
-  link: { go: "linkArrived", do: ["holdLink"] },
-  changeHead: { go: "open", do: ["saveHead"] }
+  link: { go: "linkArrived", do: ["holdLink"] }
 }, FLOW = {
   choose: { chose: { go: "open", do: ["saveHead"] }, back: [{ if: "noHead", go: "choose" }, { go: "home" }] },
   home: {
@@ -2843,6 +3190,18 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
   setCheckAfter(checkAfter) {
     this.quiet(), this.parts.memory.setCheckAfter(checkAfter), this.share();
   }
+  /** "Offer Low G strings" (docs/low-g-plan.md). Turned off, a ukulele is High G: a Low G kept goes,
+   * which makes a check due, and a check on screen checks again in High G. */
+  setOfferLowG(on) {
+    this.quiet();
+    let was = this.tuning();
+    if (this.parts.memory.setOfferLowG(on), !on) {
+      let kept2 = this.parts.memory.tuning(), first = this.parts.heads.find((h) => kept2 !== null && h.tunings?.includes(kept2))?.tunings?.[0];
+      first !== void 0 && first !== kept2 && this.parts.memory.setTuning(first);
+    }
+    let now2 = this.tuning();
+    now2 !== was && now2 !== null && this.checking && CHECKS.includes(this.screen) && this.tuner?.chooseTuning(now2), this.share();
+  }
   removeSong(id) {
     this.quiet(), this.notSaved = !this.parts.songs.remove(id), this.share();
   }
@@ -2869,7 +3228,7 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
     let data = event?.data ?? {}, { memory: memory2 } = this.parts, head = this.head();
     switch (effect) {
       case "saveHead":
-        data.head && (memory2.setHead(data.head), this.head() && this.tuner?.chooseHead(data.head));
+        data.head && (memory2.setHead(data.head), data.tuning && memory2.offerLowG() && this.head()?.tunings?.includes(data.tuning) && memory2.setTuning(data.tuning), this.head() && this.tuner?.chooseHead(data.head, this.tuning()));
         break;
       case "holdLink":
         this.link = this.parts.read(data.text ?? "");
@@ -2888,10 +3247,10 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
         this.link = null;
         break;
       case "recordCheck":
-        head && memory2.setChecked({ at: this.parts.now(), instrument: head.instrument });
+        head && memory2.setChecked(this.record(head));
         break;
       case "recordSkip":
-        head && memory2.setSkipped({ at: this.parts.now(), instrument: head.instrument });
+        head && memory2.setSkipped(this.record(head));
         break;
       case "startPreview":
         data.song && this.hear(data.song);
@@ -2912,7 +3271,7 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
       this.loading ??= this.parts.tuner(), this.loading.then((tuner) => {
         if (this.tuner = tuner, this.screen !== screen || mine !== this.entry) return;
         let head = this.head();
-        head && tuner.chooseHead(head.name), tuner.startCheck(), this.checking = !0, this.hidden || tuner.start();
+        head && tuner.chooseHead(head.name, this.tuning()), tuner.startCheck(), this.checking = !0, this.hidden || tuner.start();
       }, () => {
         this.loading = null, this.screen === screen && mine === this.entry && (this.tunerFailed = !0, this.share());
       });
@@ -2940,15 +3299,41 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
     let name2 = this.parts.memory.head();
     return this.parts.heads.find((h) => h.name === name2) ?? null;
   }
+  /** The tuning kept, if the head's instrument has it and other tunings are offered; else its first. Null
+   * for one without tunings. */
+  tuning() {
+    let tunings = this.head()?.tunings, kept2 = this.parts.memory.tuning();
+    return tunings?.length ? kept2 !== null && tunings.includes(kept2) && this.parts.memory.offerLowG() ? kept2 : tunings[0] : null;
+  }
+  /** A check or skip now, for this head's instrument, in its tuning where it has one. */
+  record(head) {
+    let tuning = this.tuning();
+    return { at: this.parts.now(), instrument: head.instrument, ...tuning !== null && { tuning } };
+  }
   state() {
     let { memory: memory2 } = this.parts;
-    return { head: this.head(), link: this.link, checked: memory2.checked(), skipped: memory2.skipped(), checkAfter: memory2.checkAfter(), now: this.parts.now() };
+    return { head: this.head(), tuning: this.tuning(), link: this.link, checked: memory2.checked(), skipped: memory2.skipped(), checkAfter: memory2.checkAfter(), now: this.parts.now() };
   }
   share() {
     let head = this.head(), { songs, carryOn } = songsFor(this.parts.songs.list(), head, this.parts.memory.lastSong());
-    this.publish({ screen: this.screen, heads: this.parts.heads, head, songs, carryOn, link: this.link, checkAfter: this.parts.memory.checkAfter(), notSaved: this.notSaved, tunerFailed: this.tunerFailed, previewing: this.previewing });
+    this.publish({ screen: this.screen, heads: this.parts.heads, head, tuning: this.tuning(), offerLowG: this.parts.memory.offerLowG(), songs, carryOn, link: this.link, checkAfter: this.parts.memory.checkAfter(), notSaved: this.notSaved, tunerFailed: this.tunerFailed, previewing: this.previewing });
   }
 };
+
+// src/session/heads.ts
+function headsFrom(instruments3) {
+  return instruments3.flatMap((i) => i.heads.map((h) => ({
+    name: h.name,
+    instrument: i.name,
+    formerly: h.formerly,
+    body: h.body,
+    shape: h.shape,
+    left: h.left,
+    right: h.right,
+    ...i.tunings?.length && { tunings: i.tunings.map((t) => t.name) }
+  })));
+}
+var tuningFor = (all, head, tuning) => head && findTuned(all, head.instrument, tuning);
 
 // src/session/memory.ts
 function memory(store) {
@@ -2974,11 +3359,15 @@ function memory(store) {
     }
   }, checked = (key2) => {
     let c = json(key2);
-    return c && typeof c == "object" && Number.isFinite(c.at) && typeof c.instrument == "string" ? { at: c.at, instrument: c.instrument } : null;
+    return c && typeof c == "object" && Number.isFinite(c.at) && typeof c.instrument == "string" ? { at: c.at, instrument: c.instrument, ...typeof c.tuning == "string" && { tuning: c.tuning } } : null;
   };
   return {
     head: () => read("head"),
     setHead: (name2) => write("head", name2),
+    tuning: () => read("tuning"),
+    setTuning: (name2) => write("tuning", name2),
+    offerLowG: () => json("offerLowG") === !0,
+    setOfferLowG: (on) => write("offerLowG", JSON.stringify(on)),
     checked: () => checked("checked"),
     setChecked: (c) => write("checked", JSON.stringify(c)),
     skipped: () => checked("skipped"),
@@ -3045,200 +3434,102 @@ var n = (x) => +x.toFixed(1), BODIES = {
     fine: '<path d="M-9 113C-14 112-16.5 115-17 120C-18 134-23 144-22.5 156C-22 166-17 171-10 172H11C22 173 28 184 37 186C42 186 40 176 38 166C35 152 34 140 36 128C38 118 35 108 32 110C29 114 22 125 12 125H9.1"/>',
     parts: '<rect x="-10.5" y="128" width="21" height="5.5" rx="2.7"/><rect x="-10" y="155" width="20" height="10" rx="1.5"/><rect x="-10.5" y="170" width="21" height="10" rx="1"/><circle cx="17" cy="164" r="3"/><circle cx="27" cy="169" r="3"/><circle cx="35" cy="177" r="3"/>'
   },
+  // A soprano, its body smaller than before against its neck, so it reads as a ukulele beside a guitar.
   ukulele: {
     nut: 6.6,
     end: 9.5,
-    neckEnd: 97,
-    scale: 148,
-    frets: 18,
+    neckEnd: 82,
+    scale: 139.8,
+    shown: 0.9,
+    frets: 15,
     dots: [5, 7, 10, 12],
-    spread: 8,
-    half: 43,
-    bottom: 190,
+    spread: 7,
+    half: 37.8,
+    bottom: 176.8,
     joint: [80, 80],
-    outline: "H-13C-25 80-31.5 86-31.5 98C-31.5 108-26 112-26 121C-26 133-43 139-43 160C-43 180-25 190 0 190C25 190 43 180 43 160C43 139 26 133 26 121C26 112 31.5 108 31.5 98C31.5 86 25 80 13 80",
-    fine: '<path d="M-10.5 148H10.5"/>',
-    parts: '<circle cy="113.5" r="12.5"/><rect x="-17.5" y="145" width="35" height="9.5" rx="1"/>'
+    outline: "H-11.4C-22 80-27.7 85.3-27.7 95.8C-27.7 104.6-22.9 108.2-22.9 116.1C-22.9 126.6-37.8 131.9-37.8 150.4C-37.8 168-22 176.8 0 176.8C22 176.8 37.8 168 37.8 150.4C37.8 131.9 22.9 126.6 22.9 116.1C22.9 108.2 27.7 104.6 27.7 95.8C27.7 85.3 22 80 11.4 80",
+    fine: '<path d="M-9.2 139.8H9.2"/>',
+    parts: '<circle cy="109.5" r="11"/><rect x="-15.4" y="137.2" width="30.8" height="8.4" rx="1"/>'
   }
 }, PLAIN2 = { nut: 6.5, end: 9, neckEnd: 160, scale: 222, frets: 22, dots: [3, 5, 7, 9, 12, 15, 17, 19, 21], spread: 7.4, half: 12, bottom: 160, joint: [160, 160], outline: "", fine: "", parts: "" };
+var BIG_PEGS = 2;
+function sideBySide(pictures2) {
+  let drawn = pictures2.map(({ body, head }) => {
+    let svg2 = drawing(body, head, { pegs: BIG_PEGS }), [x, y, w, h] = /viewBox="(\S+) (\S+) (\S+) (\S+)"/.exec(svg2).slice(1).map(Number);
+    return { svg: svg2, x, y, w, h, shown: (BODIES[body] ?? PLAIN2).shown ?? 1 };
+  }), aspect = Math.max(...drawn.map((d) => d.w / d.h * d.shown));
+  return drawn.map(({ svg: svg2, x, y, w, h, shown: shown2 }) => {
+    let fh = h / shown2, fw = fh * aspect;
+    return svg2.replace(/viewBox="[^"]+"/, `viewBox="${n(x + w / 2 - fw / 2)} ${n(y + h / 2 - fh / 2)} ${n(fw)} ${n(fh)}"`);
+  });
+}
 function headOnNeck(nutWidth) {
   let s = nutWidth / 100;
   return { transform: `scale(${+s.toFixed(4)}) translate(${-180} ${-300})`, at: (x, y) => [n((x - 180) * s), n((y - 300) * s)] };
 }
-function drawing(body, head, { headOnly = !1 } = {}) {
-  let b = BODIES[body] ?? PLAIN2, nut = b.nut, end = b.end, half = (y) => n(nut + (end - nut) * y / b.neckEnd), count2 = head ? head.left.length + head.right.length : 0, parts = head && count2 > 1 ? headParts(count2, head) : null, on = headOnNeck(2 * nut), fretY = (k) => n(b.scale * (1 - 2 ** (-k / 12))), frets = "", dots = "";
+function drawing(body, head, { headOnly = !1, mark = null, pegs: big = 1 } = {}) {
+  let b = BODIES[body] ?? PLAIN2, nut = b.nut, end = b.end, half = (y) => n(nut + (end - nut) * y / b.neckEnd), count3 = head ? head.left.length + head.right.length : 0, parts = head && count3 > 1 ? headParts(count3, head) : null, on = headOnNeck(2 * nut), fretY = (k) => n(b.scale * (1 - 2 ** (-k / 12))), frets = "", dots = "";
   for (let k = 1; k <= b.frets; k++) frets += `M${-half(fretY(k))} ${fretY(k)}H${half(fretY(k))}`;
   for (let k of b.dots) {
     let y = n((fretY(k - 1) + fretY(k)) / 2), x = k % 12 ? [0] : [-half(y) / 2, half(y) / 2];
     dots += x.map((cx) => `M${n(cx)} ${y}h0`).join("");
   }
-  let strings = "", pegs = "", top = -8, wide = headOnly ? nut : b.half;
+  let strings = "", pegs = "", marked = "", top = -8, wide = headOnly ? nut : b.half;
   if (parts) {
     for (let v of parts.outline.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)) {
       let [x, y] = on.at(+v[1], +v[2]);
       top = Math.min(top, y), wide = Math.max(wide, Math.abs(x));
     }
     parts.places.forEach((p, i) => {
-      let [sx, sy] = on.at(p.stringX, p.postY), [px, py] = on.at(p.postX, p.postY), [kx, ky] = on.at(p.pegX, p.pegY), at = count2 > 1 ? i / (count2 - 1) * 2 - 1 : 0;
-      strings += `M${sx} ${sy}L${n(at * nut * 0.84)} 0L${n(at * b.spread)} ${n(b.scale)}`;
-      let turn = `translate(${kx} ${ky}) rotate(${p.pegAngle})`;
-      pegs += `<g class="peg" data-string="${i}" data-side="${p.side}"><circle cx="${px}" cy="${py}" r="1.1"/><g transform="${turn}"><ellipse rx="1.5" ry="2.1"/><path d="M1.5 0H2.9"/></g></g>`, top = Math.min(top, ky - 2.5), wide = Math.max(wide, Math.abs(kx) + 2.5);
+      let [sx, sy] = on.at(p.stringX, p.postY), [px, py] = on.at(p.postX, p.postY), [kx, ky] = on.at(p.pegX, p.pegY), at = count3 > 1 ? i / (count3 - 1) * 2 - 1 : 0, line2 = `M${sx} ${sy}L${n(at * nut * 0.84)} 0L${n(at * b.spread)} ${n(b.scale)}`;
+      strings += line2, mark?.string === i && (marked = `<path class="mark ${mark.thick ? "thick" : "thin"}" d="${line2}"/>`);
+      let turn = `translate(${kx} ${ky}) rotate(${p.pegAngle})`, button2 = big === 1 ? '<ellipse rx="1.5" ry="2.1"/>' : `<ellipse cx="${n(-1.5 * (big - 1))}" rx="${n(1.5 * big)}" ry="${n(2.1 * big)}"/>`;
+      pegs += `<g class="peg" data-string="${i}" data-side="${p.side}"><circle cx="${px}" cy="${py}" r="1.1"/><g transform="${turn}">${button2}<path d="M1.5 0H2.9"/></g></g>`;
+      let room = 2.5 + 3 * (big - 1);
+      top = Math.min(top, ky - room), wide = Math.max(wide, Math.abs(kx) + room);
     });
   }
   let [jl, jr] = b.joint, pad = 3, w = n(wide + pad), bottom = headOnly ? 4 * nut : b.bottom, outline = b.outline && `<path d="M${-half(jl)} ${jl}${b.outline}L${half(jr)} ${jr}"/>`;
-  return `<svg class="drawing" viewBox="${-w} ${n(top - pad)} ${2 * w} ${n(bottom - top + 2 * pad)}" aria-hidden="true" focusable="false"><g fill="none" stroke-linejoin="round" stroke-linecap="round">` + (headOnly ? "" : `<g class="body ${b === PLAIN2 ? "plain" : body}">${outline}<g class="fine">${b.fine}</g>${b.parts}</g>`) + `<path class="frets" d="${frets}"/><path class="dots" d="${dots}"/><path class="neck" d="M${-n(nut)} 0L${-n(end)} ${b.neckEnd}H${n(end)}L${n(nut)} 0Z"/>` + (parts ? `<g class="head" data-shape="${head.shape}"><path transform="${on.transform}" d="${parts.outline}"/>${pegs}</g>` : `<path class="head" d="M${-n(nut)} 0L${-n(nut * 1.2)} ${n(-nut * 4)}H${n(nut * 1.2)}L${n(nut)} 0"/>`) + `<path class="strings" d="${strings}"/></g></svg>`;
+  return `<svg class="drawing" viewBox="${-w} ${n(top - pad)} ${2 * w} ${n(bottom - top + 2 * pad)}" aria-hidden="true" focusable="false"><g fill="none" stroke-linejoin="round" stroke-linecap="round">` + (headOnly ? "" : `<g class="body ${b === PLAIN2 ? "plain" : body}">${outline}<g class="fine">${b.fine}</g>${b.parts}</g>`) + `<path class="frets" d="${frets}"/><path class="dots" d="${dots}"/><path class="neck" d="M${-n(nut)} 0L${-n(end)} ${b.neckEnd}H${n(end)}L${n(nut)} 0Z"/>` + (parts ? `<g class="head" data-shape="${head.shape}"><path transform="${on.transform}" d="${parts.outline}"/>${pegs}</g>` : `<path class="head" d="M${-n(nut)} 0L${-n(nut * 1.2)} ${n(-nut * 4)}H${n(nut * 1.2)}L${n(nut)} 0"/>`) + `<path class="strings" d="${strings}"/>${marked}</g></svg>`;
 }
 
 // src/session/views/choose.css
-var choose_default = `/* The choose screen: cards the shape of playing cards, in folders, one per instrument, all in one row or
-   a row per instrument (.stacked). choose.ts measures the room and sets --w, each card's width. */
-.session.choose{display:flex;flex-direction:column;height:calc(100dvh - 24px)}
-.session .deck{flex:1 1 auto;min-height:0;margin-top:2px;padding:6px 0 4px;display:flex;align-items:flex-start;justify-content:center;gap:var(--gap)}
-.session .deck.stacked{flex-direction:column;align-items:center;justify-content:flex-start;gap:var(--rowGap)}
-.session .folder{display:flex;gap:var(--gap)}
-.session .slot{position:relative;flex:0 0 var(--w);width:var(--w);height:calc(var(--w) * 88 / 63 + var(--tabH));display:flex;padding-bottom:var(--tabH)}
-.session .card{position:relative;flex:1;min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto;justify-items:center;gap:0;padding:6px 4px 4px;
-  border-radius:var(--round);border:0;background:none;font-size:20px}
-/* The card and its tab, as one shape behind them, sized from the page (choose.ts). */
-.session .outline{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
-.session .outline path{fill:var(--panel);stroke:var(--edge);stroke-width:2px}
-/* The headstock chosen now glows, card and tab together. */
-.session .slot.chosen .outline path{stroke:var(--accent)}
-.session .slot.chosen .outline{filter:drop-shadow(0 0 var(--glow) var(--accent))}
+var choose_default = `/* The choose screen, in steps: the question with Back and the step at the top, then two cards the shape of
+   playing cards, side by side or one above the other (.stacked). choose.ts measures the room and sets --w,
+   each card's width; the words on a card grow with it, so an iPad's cards are as easy to read as a phone's. */
+.session.choose{display:flex;flex-direction:column;height:calc(100dvh - 24px);max-width:1180px}
+.session .step-top{flex-wrap:nowrap}
+.session .step-top h1{flex:1 1 auto}
+.session .step-top h1:focus{outline:none}
+.session .step-back{flex:0 0 auto;min-height:44px;min-width:44px;padding:0 14px 0 10px;font-size:18px}
+.session .step-count{flex:0 0 auto;font:600 16px var(--font);color:var(--soft);white-space:nowrap}
+.session .step-dots i{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid var(--soft);margin-left:5px;vertical-align:1px}
+.session .step-dots i.on{background:var(--accent);border-color:var(--accent)}
+/* Upright: Back and the step on the first line, the question under them. */
+@media(max-width:520px){.session .step-top{flex-wrap:wrap}.session .step-top h1{order:3;flex:1 1 100%;font-size:28px}.session .step-count{margin-left:auto}}
+.session .deck{flex:1 1 auto;min-height:0;padding:14px 0 4px;display:flex;align-items:center;justify-content:center;gap:var(--gap)}
+.session .deck.stacked{flex-direction:column}
+.session .card{position:relative;flex:0 0 auto;width:var(--w);height:calc(var(--w) * 88 / 63);min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto auto;justify-items:center;
+  padding:8px 6px;border:2px solid var(--edge);border-radius:var(--round);background:var(--panel);color:var(--ink);line-height:1.15}
+.session .card .label{font-size:max(22px,calc(var(--w) * .075))}
+.session .card small{font-size:max(15px,calc(var(--w) * .05));font-weight:500;color:var(--soft);line-height:1.2;margin-top:1px}
+/* What glows: the card picked, or chosen now. */
+.session .card.on{border-color:var(--accent);box-shadow:0 0 var(--glow) var(--accent)}
+.session .card .yours{position:absolute;top:-11px;left:50%;transform:translateX(-50%);padding:1px 9px;border:2px solid var(--accent);border-radius:999px;background:var(--panel);
+  font-size:max(13px,calc(var(--w) * .045));line-height:1.2;color:var(--accent);white-space:nowrap}
 /* The drawings (bodies.ts): main lines, then fine ones, a little heavier on a large screen. */
 .session .card .drawing{width:100%;height:100%;min-height:0;stroke:var(--line);stroke-width:max(1.5px,.25vh)}
 .session .drawing *{vector-effect:non-scaling-stroke}
 .session .drawing .strings,.session .drawing .frets,.session .drawing .fine{stroke:var(--faint);stroke-width:max(.75px,.12vh)}
 .session .drawing .peg{stroke-width:max(1.1px,.18vh)}
 .session .drawing .dots,.session .drawing .pins{stroke:var(--faint);stroke-width:max(2px,.3vh)}
-.session .card .label{line-height:1.15}
-/* A folder's name hangs from its first card: its outline is the card's. */
-/* Laid out from the font by choose.ts: the same gap above the capitals, below the baseline and left of
-   the first letter, as on a printed file tab. Its top is the card's bottom edge. */
-.session .tab{position:absolute;left:0;bottom:0;padding:0;color:var(--ink);font:600 18px var(--font);white-space:nowrap}
-/* Where the font can't be measured: plain, even spacing. */
-.session .tab.plain{line-height:1.2;padding:.45em .6em .5em}
+/* Step 3: the G string, thin or thick, in the accent colour. */
+.session .drawing .mark{stroke:var(--accent);stroke-width:max(1.4px,.2vh)}
+.session .drawing .mark.thick{stroke-width:max(5px,.7vh)}
 .session .deck button:focus-visible{outline-offset:-6px}
-@media(max-width:520px){.session .card{font-size:17px}.session .tab{font-size:16px}}
+/* On its side, the question stays on one line beside Back and the step, in every look's font. */
+@media(orientation:landscape){.session .step-top h1{font-size:min(32px,3.3vw)}}
 `;
-
-// src/session/views/deck.ts
-var headLabel = (name2) => /\(([^()]+)\)\s*$/.exec(name2)?.[1] ?? name2;
-function deck(heads2, chosen, stacked) {
-  let byInstrument = /* @__PURE__ */ new Map();
-  for (let h of heads2) byInstrument.set(h.instrument, [...byInstrument.get(h.instrument) ?? [], h]);
-  let instruments2 = [...byInstrument.keys()], inFront = chosen && byInstrument.has(chosen.instrument) ? chosen.instrument : instruments2[0];
-  return { groups: (stacked ? instruments2 : [...instruments2.filter((i) => i !== inFront), ...instruments2.filter((i) => i === inFront)]).map((instrument) => ({ instrument, heads: byInstrument.get(instrument) })) };
-}
-var CARD = 63 / 88, SMALLEST = 150;
-function fit({ width, height, counts, gap, rowGap, tabHeight }) {
-  let all = counts.reduce((a, b) => a + b, 0), most = Math.max(1, ...counts), rows = counts.length, row = Math.min((height - tabHeight) * CARD, (width - (all - 1) * gap) / all), stacked = Math.min((height - rows * tabHeight - (rows - 1) * rowGap) / rows * CARD, (width - (most - 1) * gap) / most);
-  return row < SMALLEST && stacked > row ? { stacked: !0, card: Math.max(0, Math.floor(stacked)) } : { stacked: !1, card: Math.max(0, Math.floor(row)) };
-}
-function folder({ width, height, tab, tabHeight, round: round2 }) {
-  let right = width - 1, bottom = height - 1, card = height - tabHeight, r = Math.max(0, Math.min(round2, (card - 1) / 2, (width - 2) / 2)), t = Math.max(0, Math.min(round2, tabHeight / 2, tab / 2));
-  tab = Math.min(tab, right - r - t);
-  let arc = (radius, x, y, inward = !1) => `A${radius} ${radius} 0 0 ${inward ? 0 : 1} ${x} ${y}`, start2 = `M${1 + r} 1H${right - r}${arc(r, right, 1 + r)}V${card - r}${arc(r, right - r, card)}`, end = `${arc(tab ? t : r, 1, (tab ? bottom : card) - (tab ? t : r))}V${1 + r}${arc(r, 1 + r, 1)}Z`;
-  return tab ? `${start2}H${tab + t}${arc(t, tab, card + t, !0)}V${bottom - t}${arc(t, tab - t, bottom)}H${1 + t}${end}` : `${start2}H${1 + r}${end}`;
-}
-function tabPlace({ cap, ascent, inkLeft, inkWidth, round: round2 }) {
-  let gap = Math.round(cap * 0.7), height = 2 * gap + cap + 1, corner = Math.min(round2, height / 2);
-  return { gap, height, width: 1 + 2 * gap + inkWidth + corner, top: gap - (ascent - cap), left: 1 + gap + inkLeft };
-}
-
-// src/session/views/choose.ts
-var GAP = 10, ROW_GAP = 12;
-function ink(tab) {
-  try {
-    let style = getComputedStyle(tab), pen = new OffscreenCanvas(1, 1).getContext("2d");
-    pen.font = style.font;
-    let text2 = style.textTransform === "uppercase" ? tab.textContent.toUpperCase() : tab.textContent, m = pen.measureText(text2), found = {
-      cap: pen.measureText("H").actualBoundingBoxAscent,
-      ascent: m.fontBoundingBoxAscent,
-      descent: m.fontBoundingBoxDescent,
-      inkLeft: m.actualBoundingBoxLeft,
-      inkWidth: m.actualBoundingBoxLeft + m.actualBoundingBoxRight
-    };
-    return Object.values(found).every(Number.isFinite) && found.cap > 0 ? found : null;
-  } catch {
-    return null;
-  }
-}
-var stopLast = null;
-function chooser(s, choose) {
-  let row = document.createElement("div");
-  row.className = "deck", row.style.setProperty("--gap", `${GAP}px`), row.style.setProperty("--rowGap", `${ROW_GAP}px`);
-  let laidOut = "", cards = () => [...row.querySelectorAll(".card")], reachable = (card) => {
-    for (let c of card.closest(".folder").querySelectorAll(".card")) c.tabIndex = c === card ? 0 : -1;
-  }, draw = (stacked) => {
-    let focused = document.activeElement instanceof HTMLElement && row.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
-    row.replaceChildren(...deck(s.heads, s.head, stacked).groups.map((group) => {
-      let box = document.createElement("div");
-      box.className = "folder", box.setAttribute("role", "group"), box.setAttribute("aria-label", group.instrument);
-      let made = group.heads.map((h, j) => {
-        let slot = document.createElement("div"), card = document.createElement("button"), label = headLabel(h.name);
-        if (slot.className = h.name === s.head?.name ? "slot chosen" : "slot", slot.innerHTML = '<svg class="outline" aria-hidden="true" focusable="false"><path/></svg>', j === 0) {
-          let tab = document.createElement("span");
-          tab.className = "tab", tab.setAttribute("aria-hidden", "true"), tab.textContent = group.instrument, slot.append(tab);
-        }
-        card.className = "card", card.setAttribute("aria-label", h.name), h.name === s.head?.name && card.setAttribute("aria-current", "true"), card.innerHTML = drawing(h.body ?? "", h);
-        let words = document.createElement("span");
-        return words.className = "label", words.textContent = label, card.append(words), card.onclick = () => choose(h), card.onfocus = () => reachable(card), slot.append(card), { slot, card, chosen: h.name === s.head?.name };
-      });
-      return box.append(...made.map((m) => m.slot)), reachable((made.find((m) => m.chosen) ?? made[0]).card), box;
-    })), focused && cards().find((c) => c.getAttribute("aria-label") === focused)?.focus();
-  }, outline = () => {
-    for (let slot of row.querySelectorAll(".slot")) {
-      let style = getComputedStyle(slot), tab = slot.querySelector(".tab"), size = slot.getBoundingClientRect();
-      slot.querySelector("path").setAttribute("d", folder({
-        width: size.width,
-        height: size.height,
-        tab: tab ? parseFloat(tab.dataset.right) : 0,
-        tabHeight: parseFloat(style.paddingBottom) || 0,
-        round: parseFloat(style.getPropertyValue("--round")) || 0
-      }));
-    }
-  }, layOut = () => {
-    if (!row.isConnected) return;
-    let counts = deck(s.heads, s.head, !0).groups.map((g) => g.heads.length), round2 = parseFloat(getComputedStyle(row).getPropertyValue("--round")) || 0, tabs = [...row.querySelectorAll(".tab")], measured = tabs.map(ink), plain = measured.some((i) => !i);
-    for (let tab of tabs)
-      tab.classList.toggle("plain", plain), plain && tab.removeAttribute("style");
-    let tallest = plain ? Math.max(0, ...tabs.map((t) => t.offsetHeight + 1)) : Math.max(0, ...measured.map((i) => tabPlace({ ...i, round: round2 }).height));
-    row.style.setProperty("--tabH", `${tallest}px`);
-    let style = getComputedStyle(row), px = (...names) => names.reduce((sum, n2) => sum + (parseFloat(style.getPropertyValue(n2)) || 0), 0), { stacked, card } = fit({
-      width: row.clientWidth - px("padding-left", "padding-right"),
-      height: row.clientHeight - px("padding-top", "padding-bottom"),
-      counts,
-      gap: GAP,
-      rowGap: ROW_GAP,
-      tabHeight: tallest
-    });
-    laidOut !== String(stacked) && (laidOut = String(stacked), draw(stacked));
-    for (let tab of row.querySelectorAll(".tab")) {
-      let i = plain ? null : ink(tab);
-      if (!i) {
-        tab.classList.add("plain"), tab.dataset.right = String(tab.offsetWidth + round2);
-        continue;
-      }
-      let at = tabPlace({ ...i, round: round2 });
-      tab.style.lineHeight = `${i.ascent + i.descent}px`, tab.style.paddingTop = `${at.top}px`, tab.style.paddingLeft = `${at.left}px`, tab.style.height = `${at.height}px`, tab.dataset.right = String(at.width);
-    }
-    row.classList.toggle("stacked", stacked), row.style.setProperty("--w", `${card}px`), outline();
-  };
-  row.addEventListener("keydown", (e) => {
-    let way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], from = document.activeElement, all = cards();
-    if (!way || !all.includes(from)) return;
-    e.preventDefault();
-    let at = from.getBoundingClientRect(), mid = (r) => r.left + r.width / 2, [dx, dy] = way, sameRow = (r) => Math.abs(r.top - at.top) < at.height / 2;
-    all.map((c) => ({ c, r: c.getBoundingClientRect() })).filter(({ r }) => dy ? !sameRow(r) && Math.sign(r.top - at.top) === dy : sameRow(r) && Math.sign(mid(r) - mid(at)) === dx).sort((a, b) => Math.abs(a.r.top - at.top) - Math.abs(b.r.top - at.top) || Math.abs(mid(a.r) - mid(at)) - Math.abs(mid(b.r) - mid(at)))[0]?.c.focus();
-  }), stopLast?.();
-  let sizes = new ResizeObserver(() => watching()), looks = new MutationObserver(() => watching()), stop = () => {
-    sizes.disconnect(), looks.disconnect(), stopLast === stop && (stopLast = null);
-  }, watching = () => {
-    row.isConnected ? layOut() : stop();
-  };
-  return stopLast = stop, sizes.observe(row), looks.observe(document.documentElement, { attributes: !0, attributeFilter: ["style", "class"] }), draw(!1), laidOut = "false", { element: row, settle: layOut };
-}
 
 // src/session/views/words.ts
 var count = (n2, what) => `${n2} ${what}${n2 === 1 ? "" : "s"}`;
@@ -3280,52 +3571,148 @@ function songLine({ best: best2, chords, frets }) {
   let shape = capital([chords > 0 && count(chords, "chord"), fretText(frets)].filter(Boolean).join(", "));
   return [best2 && bestText(best2), shape].filter(Boolean).join(" \xB7 ");
 }
+var headTitle = (s) => s.head ? s.tuning && s.head.tunings && s.tuning !== s.head.tunings[0] ? `${s.head.name}, ${s.tuning}` : s.head.name : "", QUESTIONS = ["What are you playing?", "Which top looks like yours?", "Which G string?"], stringsText = (n2) => count(n2, "string"), pegsText = (head) => head.left.length && head.right.length ? "Pegs on both sides" : "Pegs on one side", G_STRINGS = {
+  "High G": { sub: "thin, like most ukuleles", thick: !1 },
+  "Low G": { sub: "thick", thick: !0 }
+}, stepText = (n2, of) => `Step ${n2} of ${of}`;
+
+// src/session/views/steps.ts
+var begin = () => ({ at: 0, picked: [] }), instruments = (heads2) => [...new Set(heads2.map((h) => h.instrument))], hasTunings = (heads2, instrument) => heads2.some((h) => h.instrument === instrument && (h.tunings?.length ?? 0) > 1);
+function steps(heads2, saved, offer, picked) {
+  let [instrument, headName] = picked, head = heads2.find((h) => h.name === headName && h.instrument === instrument), mine = saved.head !== null && saved.head.instrument === instrument;
+  return [
+    { ids: instruments(heads2), yours: saved.head?.instrument },
+    { ids: heads2.filter((h) => h.instrument === instrument).map((h) => h.name), yours: mine ? saved.head.name : void 0 },
+    { ids: offer && head?.tunings ? head.tunings : [], yours: mine && offer ? saved.tuning ?? void 0 : void 0 }
+  ];
+}
+function count2(heads2, offer, walk) {
+  let has = walk.at === 0 ? instruments(heads2).some((i) => hasTunings(heads2, i)) : hasTunings(heads2, walk.picked[0]);
+  return offer && has ? 3 : 2;
+}
+var where = (heads2, saved, offer, walk) => Math.min(walk.at, count2(heads2, offer, walk) - 1);
+function stepOf(heads2, saved, offer, walk) {
+  let at = where(heads2, saved, offer, walk), of = count2(heads2, offer, walk), { ids, yours } = steps(heads2, saved, offer, walk.picked)[at], on = walk.picked[at] !== void 0 && ids.includes(walk.picked[at]) ? walk.picked[at] : yours, named = (card) => card.yours ? { ...card, name: `${card.name}, yours now` } : card, cards = ids.map((id) => {
+    let card = { id, on: id === on, yours: id === yours };
+    if (at === 0) {
+      let first = heads2.find((h) => h.instrument === id), sub = stringsText(first.left.length + first.right.length);
+      return { ...card, text: id, sub, name: `${id}, ${sub}`, picture: { kind: "whole", head: first } };
+    }
+    if (at === 1) {
+      let head2 = heads2.find((h) => h.name === id), text2 = pegsText(head2);
+      return { ...card, text: text2, sub: "", name: `${text2} (${/\(([^()]+)\)\s*$/.exec(id)?.[1] ?? id})`, picture: { kind: "head", head: head2 } };
+    }
+    let head = heads2.find((h) => h.name === walk.picked[1]), words = G_STRINGS[id] ?? { sub: "", thick: !1 };
+    return { ...card, text: id, sub: words.sub, name: words.sub ? `${id}, ${words.sub}` : id, picture: { kind: "head", head, g: words.thick ? "thick" : "thin" } };
+  }).map(named);
+  return { number: at + 1, of, question: QUESTIONS[at], cards, leave: at === 0 && saved.head !== null };
+}
+function pick(heads2, saved, offer, walk, id) {
+  let at = where(heads2, saved, offer, walk);
+  if (!steps(heads2, saved, offer, walk.picked)[at].ids.includes(id)) return { walk };
+  let picked = [...walk.picked.slice(0, at), id], next2 = { at: at + 1, picked };
+  return at + 1 < count2(heads2, offer, next2) ? { walk: next2 } : { chose: { head: picked[1], tuning: picked[2] ?? null } };
+}
+var back = (walk) => walk.at > 0 ? { at: walk.at - 1, picked: walk.picked } : null, CARD = 63 / 88;
+function fitCards({ width, height, gap }) {
+  let side = Math.max(0, Math.min(height * CARD, (width - gap) / 2)), stack = Math.max(0, Math.min((height - gap) / 2 * CARD, width)), stacked = stack > side * 1.15;
+  return { stacked, width: Math.max(0, Math.floor(stacked ? stack : side)) };
+}
+
+// src/session/views/choose.ts
+var GAP = 14, G_STRING = 0, stopLast = null;
+function el(tag, cls, ...children) {
+  let e = document.createElement(tag);
+  return cls && (e.className = cls), e.append(...children), e;
+}
+function pictures(cards) {
+  return cards.every((c) => c.picture.kind === "whole") ? sideBySide(cards.map((c) => ({ body: c.picture.head.body ?? "", head: c.picture.head }))) : cards.map(({ picture: p }) => drawing(p.head.body ?? "", p.head, { headOnly: !0, mark: p.kind === "head" && p.g ? { string: G_STRING, thick: p.g === "thick" } : null }));
+}
+function chooser(s, walk, act) {
+  let saved = { head: s.head, tuning: s.tuning }, step = stepOf(s.heads, saved, s.offerLowG, walk), here = { ...walk, at: step.number - 1 }, heading = el("h1", "", step.question);
+  heading.tabIndex = -1;
+  let backButton = el("button", "step-back", "\u2039 Back");
+  backButton.setAttribute("aria-label", "Back");
+  let earlier = back(here);
+  backButton.onclick = () => earlier ? act.go(earlier) : act.leave();
+  let dots = el("span", "step-dots");
+  dots.setAttribute("aria-hidden", "true");
+  for (let i = 1; i <= step.of; i++) dots.append(el("i", i <= step.number ? "on" : ""));
+  let where2 = el("span", "step-count", stepText(step.number, step.of), dots), header = el("header", "step-top", ...earlier || step.leave ? [backButton] : [], heading, where2), row = el("div", "deck");
+  row.style.setProperty("--gap", `${GAP}px`);
+  let drawn = pictures(step.cards);
+  row.append(...step.cards.map((c, i) => {
+    let card = el("button", c.on ? "card on" : "card");
+    if (card.setAttribute("aria-label", c.name), c.on && card.setAttribute("aria-current", "true"), card.innerHTML = drawn[i], card.append(el("span", "label", c.text)), c.sub && card.append(el("small", "", c.sub)), c.yours) {
+      let pill = el("span", "yours", "yours now");
+      pill.setAttribute("aria-hidden", "true"), card.append(pill);
+    }
+    return card.onclick = () => {
+      let next2 = pick(s.heads, saved, s.offerLowG, here, c.id);
+      "chose" in next2 ? act.chose(next2.chose) : act.go(next2.walk);
+    }, card;
+  }));
+  let layOut = () => {
+    if (!row.isConnected) return;
+    let style = getComputedStyle(row), px = (...names) => names.reduce((sum, n2) => sum + (parseFloat(style.getPropertyValue(n2)) || 0), 0), { stacked, width } = fitCards({ width: row.clientWidth - px("padding-left", "padding-right"), height: row.clientHeight - px("padding-top", "padding-bottom"), gap: GAP });
+    row.classList.toggle("stacked", stacked), row.style.setProperty("--w", `${width}px`);
+  };
+  stopLast?.();
+  let sizes = new ResizeObserver(() => {
+    row.isConnected ? layOut() : stop();
+  }), stop = () => {
+    sizes.disconnect(), stopLast === stop && (stopLast = null);
+  };
+  return stopLast = stop, sizes.observe(row), { header, element: row, settle: (newStep) => {
+    layOut(), newStep && heading.focus({ preventScroll: !0 });
+  } };
+}
 
 // src/session/views/home.ts
 var homeRows = (songs, previewing = null) => songs.map((x) => ({ id: x.id, title: x.title, line: songLine(x), removable: !x.builtIn, listening: x.id === previewing })), carryOnLine = (x) => x.best ? bestText(x.best) : "", HOLD = 600, DRIFT = 10;
-function el(tag, cls = "", ...children) {
+function el2(tag, cls = "", ...children) {
   let e = document.createElement(tag);
   return cls && (e.className = cls), e.append(...children.filter((c) => c !== null && c !== !1 && c !== void 0 && c !== "")), e;
 }
 function headIcon(head) {
-  let box = el("span", "head-icon");
+  let box = el2("span", "head-icon");
   return box.innerHTML = drawing("", head, { headOnly: !0 }), box;
 }
-var line = (text2) => text2 && el("span", "progress", ...text2.split(" \xB7 ").flatMap((part, i, all) => [i ? " " : "", el("span", "", i < all.length - 1 ? `${part} \xB7` : part)])), PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5v17L21 12Z"/></svg>', STOP = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>';
+var line = (text2) => text2 && el2("span", "progress", ...text2.split(" \xB7 ").flatMap((part, i, all) => [i ? " " : "", el2("span", "", i < all.length - 1 ? `${part} \xB7` : part)])), PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5v17L21 12Z"/></svg>', STOP = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>';
 function carryOnCard(x, play) {
-  let sign = el("span", "play-sign");
+  let sign = el2("span", "play-sign");
   sign.innerHTML = PLAY;
-  let b = el("button", "carry-on", sign, el("span", "words", el("span", "title", `Carry on with ${x.title}`), line(carryOnLine(x))));
+  let b = el2("button", "carry-on", sign, el2("span", "words", el2("span", "title", `Carry on with ${x.title}`), line(carryOnLine(x))));
   return b.dataset.keep = "carry-on", b.onclick = () => play(x.id), b;
 }
 function songList(rows, actions) {
-  return el("ul", "songs", ...rows.map((r) => songRow(r, actions)));
+  return el2("ul", "songs", ...rows.map((r) => songRow(r, actions)));
 }
 function listenButton(r, { listen, stopListening }) {
-  let b = el("button", r.listening ? "listen stop" : "listen");
+  let b = el2("button", r.listening ? "listen stop" : "listen");
   return b.innerHTML = r.listening ? STOP : PLAY, b.setAttribute("aria-label", listenName(r.title, r.listening)), b.dataset.keep = `listen ${r.id}`, b.onclick = () => {
     r.listening ? stopListening() : listen(r.id);
   }, b;
 }
 function songRow(r, actions) {
-  let { play, remove, ask } = actions, li = el("li"), open = el("button", "song", el("b", "", r.title), line(r.line)), hear = listenButton(r, actions);
+  let { play, remove, ask } = actions, li = el2("li"), open = el2("button", "song", el2("b", "", r.title), line(r.line)), hear = listenButton(r, actions);
   open.dataset.keep = `song ${r.id}`;
   let held = !1;
   open.onclick = () => {
     held ? held = !1 : play(r.id);
   }, li.append(open);
-  let offer = r.removable && el("button", "offer-remove", "Remove"), asking = () => {
+  let offer = r.removable && el2("button", "offer-remove", "Remove"), asking = () => {
     offer && actions.asking !== r.id && ask(r.id);
   };
   if (offer && actions.asking === r.id) {
     li.classList.add("asking");
-    let pressed = !1, counts = (e) => pressed || e.detail === 0, yes = el("button", "remove", "Remove"), no = el("button", "", "Cancel");
+    let pressed = !1, counts = (e) => pressed || e.detail === 0, yes = el2("button", "remove", "Remove"), no = el2("button", "", "Cancel");
     yes.setAttribute("aria-label", `Remove ${r.title}`), yes.dataset.keep = `remove ${r.id}`, no.dataset.keep = `cancel ${r.id}`, yes.onclick = (e) => {
       counts(e) && remove(r.id);
     }, no.onclick = (e) => {
       counts(e) && ask(null);
     };
-    let box = el("div", "confirm", el("span", "", `Remove ${r.title}?`), yes, no);
+    let box = el2("div", "confirm", el2("span", "", `Remove ${r.title}?`), yes, no);
     return box.addEventListener("pointerdown", () => {
       pressed = !0;
     }), box.addEventListener("keydown", (e) => {
@@ -3347,13 +3734,13 @@ function songRow(r, actions) {
   }), li;
 }
 function addBox(add) {
-  let link = el("textarea"), id = "add-link";
+  let link = el2("textarea"), id = "add-link";
   link.id = id, link.dataset.keep = "add-link", link.rows = 1, link.required = !0, link.inputMode = "url", link.autocomplete = "off", link.spellcheck = !1, link.setAttribute("autocapitalize", "off");
-  let label = el("label", "", "Add a song from a link");
+  let label = el2("label", "", "Add a song from a link");
   label.htmlFor = id;
-  let how = el("a", "how", "How to add");
+  let how = el2("a", "how", "How to add");
   how.href = "song-links.txt", how.target = "_blank", how.rel = "noopener";
-  let form = el("form", "add", label, link, el("button", "", "Add"), how), grow = () => {
+  let form = el2("form", "add", label, link, el2("button", "", "Add"), how), grow = () => {
     link.style.height = "", link.scrollHeight > link.clientHeight && (link.style.height = `${link.scrollHeight + link.offsetHeight - link.clientHeight}px`);
   };
   return link.addEventListener("input", grow), link.addEventListener("keydown", (e) => {
@@ -3463,8 +3850,12 @@ var PlainView = class {
   actions;
   /** Only redrawn when what's shown changes, so typing in the link box isn't lost. */
   drawn = "";
-  /** Run once what was drawn is on the page: the choose screen scrolls its folder into place. */
+  /** Run once what was drawn is on the page: the choose screen lays out its cards. */
   settle = null;
+  /** Where the choose screen's steps are: the view's own, as nothing is saved until the last step. */
+  walk = begin();
+  /** The step drawn last, so the focus moves to the question only when the step changes. */
+  stepShown = "";
   /** The song a removal is being asked about: kept here, so the question stays open whatever is redrawn. */
   asking = null;
   last = null;
@@ -3473,7 +3864,7 @@ var PlainView = class {
   }
   show(s) {
     let key2 = JSON.stringify(s);
-    key2 !== this.drawn && (this.drawn = key2, this.last = s, (s.screen !== "home" || !s.songs.some((x) => x.id === this.asking)) && (this.asking = null), this.paint(s));
+    key2 !== this.drawn && (this.drawn = key2, this.last = s, (s.screen !== "home" || !s.songs.some((x) => x.id === this.asking)) && (this.asking = null), s.screen !== "choose" && (this.walk = begin(), this.stepShown = ""), this.paint(s));
   }
   /** Opens the question about removing a song, stopping any song being heard, or closes it; then
    * the focus goes to Cancel, or back to the song. */
@@ -3502,8 +3893,14 @@ var PlainView = class {
     let go = (name2) => ({ name: name2, data: {} }), song = s.link && "song" in s.link ? s.link.song : null;
     switch (s.screen) {
       case "choose": {
-        let cards = chooser(s, (h) => this.actions.send({ name: "chose", data: { head: h.name } }));
-        return this.settle = cards.settle, [this.top("What are you playing?", s.head && this.button("Back", go("back"))), cards.element];
+        let steps2 = chooser(s, this.walk, {
+          go: (walk) => {
+            this.walk = walk, this.last && this.paint(this.last);
+          },
+          chose: (data) => this.actions.send({ name: "chose", data }),
+          leave: () => this.actions.send(go("back"))
+        }), shown2 = steps2.header.querySelector("h1").textContent + JSON.stringify(this.walk), fresh = shown2 !== this.stepShown;
+        return this.stepShown = shown2, this.settle = () => steps2.settle(fresh), [steps2.header, steps2.element];
       }
       case "home": {
         let play = (song2) => this.actions.send({ name: "play", data: { song: song2 } });
@@ -3512,7 +3909,7 @@ var PlainView = class {
             "header",
             "home-top",
             s.head && headIcon(s.head),
-            make2("h1", "", s.head?.name ?? ""),
+            make2("h1", "", headTitle(s)),
             this.button("Change", go("change"), "quiet"),
             this.button("Tune", go("tune"), "tune")
           ),
@@ -3580,7 +3977,7 @@ var VIEWS3 = {
 };
 
 // src/session/main.ts
-var $2 = (id) => document.getElementById(id), debug = new URLSearchParams(location.search).has("debug"), instruments = [guitar_default, ukulele_default], awake = new StayAwake(navigator.wakeLock), mic = new OneMicrophone(), heads = instruments.flatMap((i) => i.heads.map((h) => ({ name: h.name, instrument: i.name, formerly: h.formerly, body: h.body, shape: h.shape, left: h.left, right: h.right }))), local = { read: (key2) => localStorage.getItem(key2), write: (key2, value) => localStorage.setItem(key2, value) }, app = $2("app"), places = { session: document.createElement("div"), check: document.createElement("div"), game: document.createElement("div") };
+var $2 = (id) => document.getElementById(id), debug = new URLSearchParams(location.search).has("debug"), instruments2 = [guitar_default, ukulele_default], awake = new StayAwake(navigator.wakeLock), mic = new OneMicrophone(), tunedInstruments = allTuned(instruments2), heads = headsFrom(instruments2), local = { read: (key2) => localStorage.getItem(key2), write: (key2, value) => localStorage.setItem(key2, value) }, app = $2("app"), places = { session: document.createElement("div"), check: document.createElement("div"), game: document.createElement("div") };
 places.check.id = "check";
 app.append(places.session, places.check, places.game);
 var kept = (() => {
@@ -3589,7 +3986,7 @@ var kept = (() => {
   } catch {
     return "";
   }
-})(), look = Object.hasOwn(THEMES, kept) ? kept : "headstock", tunerView = () => VIEWS2[LOOKS[look]?.view ?? "headstock"], use = (name2) => {
+})(), look = Object.hasOwn(THEMES, kept) ? kept : "headstock", screenMenu = $2("view"), tunerView = () => screenMenu.value === BROKEN ? brokenView : VIEWS2[LOOKS[look]?.view ?? "headstock"], use = (name2) => {
   wear(name2), document.querySelector("meta[name=theme-color]").setAttribute("content", THEMES[name2].back);
 };
 use(look);
@@ -3600,29 +3997,32 @@ addSettings($2("gear"), $2("settings"), Object.keys(THEMES), look, (name2) => {
   } catch {
   }
 });
+screenMenu.addEventListener("change", () => {
+  places.check.hidden || tunerStage?.use(tunerView());
+});
 var records = new Records({ read: () => localStorage.getItem("practice"), write: (t) => localStorage.setItem("practice", t) }, { wall: () => Date.now(), game: now }, { scorer: SCORER });
 records.tidy();
-var library = new Library({ read: () => localStorage.getItem("songs"), write: (t) => localStorage.setItem("songs", t) }, instruments, debug ? [...BUILT_IN, ...WITH_CHORDS] : BUILT_IN, (song) => records.best(song)), session = null, game = startGame(places.game, { library, openMicrophone: mic.open, awake, debug, news: (s) => session?.heardFromGame(s), record: { round: (r) => records.round(playNews(r)) } }), voices = new Map([guitar_default, ukulele_default].map((i) => [i.name, voiceFrom(i.voice)])), preview = new SongPreview({ song: (id) => library.get(id), voice: (name2) => voices.get(name2) ?? voiceFrom(null), sound: new Speaker() }), tunerStage = null;
+var library = new Library({ read: () => localStorage.getItem("songs"), write: (t) => localStorage.setItem("songs", t) }, instruments2, debug ? [...BUILT_IN, ...WITH_CHORDS] : BUILT_IN, (song) => records.best(song)), session = null, game = startGame(places.game, { library, openMicrophone: mic.open, awake, debug, players: {}, news: guard((s) => session?.heardFromGame(s)), record: { round: guard((r) => records.round(playNews(r))) } }), voices = new Map([guitar_default, ukulele_default].map((i) => [i.name, voiceFrom(i.voice)])), preview = new SongPreview({ song: (id) => library.get(id), voice: (name2) => voices.get(name2) ?? voiceFrom(null), sound: new Speaker() }), tunerStage = null;
 async function loadTuner() {
   let answer = await fetch("tuner_wasm.wasm");
   if (!answer.ok) throw new Error(`tuner_wasm.wasm: ${answer.status}`);
   let core = await Core.load(await answer.arrayBuffer()), latest = null, tuner = new Controller2({
     core,
-    instruments,
+    instruments: instruments2,
     headName: null,
     remember() {
     },
+    lowGOffered: () => memory(local).offerLowG(),
     now: () => performance.now(),
     stayAwake: (heard) => awake.update(heard, performance.now()),
     openMicrophone: mic.open
-  }, (s) => {
+  }, guard((s) => {
     latest = s, tunerStage?.show(s), session?.heardFromTuner(s);
-  });
-  return tunerStage = new Stage(places.check, tuner), places.check.hidden || tunerStage.use(tunerView()), latest && tunerStage.show(latest), tuner;
+  }));
+  return tunerStage = new Stage(places.check, tuner, { report, fallback: VIEWS2.text }), places.check.hidden || tunerStage.use(tunerView()), latest && tunerStage.show(latest), tuner;
 }
-var headMenu = $2("head"), checkMenu = $2("checkAfter");
-headMenu.append(...heads.map((h) => new Option(h.name)));
-headMenu.onchange = () => session.send({ name: "changeHead", data: { head: headMenu.value } });
+var checkMenu = $2("checkAfter"), offerLowG = $2("offerLowG");
+offerLowG.onchange = () => session.setOfferLowG(offerLowG.checked);
 var CHECK_AFTER = [["Every song", "every"], ["1 hour", 1], ["4 hours", 4], ["1 day", 24], ["Never", "never"]];
 checkMenu.append(...CHECK_AFTER.map(([words, value]) => new Option(words, String(value))));
 checkMenu.onchange = () => {
@@ -3634,7 +4034,7 @@ var sessionStage = new Stage(places.session, {
   setCheckAfter: (c) => session?.setCheckAfter(c),
   removeSong: (id) => session?.removeSong(id),
   retryTuner: () => session?.retryTuner()
-});
+}, { report });
 sessionStage.use(VIEWS3.plain);
 session = new Controller3({
   heads,
@@ -3644,12 +4044,13 @@ session = new Controller3({
   tuner: loadTuner,
   preview,
   now: () => Date.now(),
-  read: (text2) => readSong(text2.trim().replace(/^[^#]*#/, ""), instruments)
-}, (s) => {
-  sessionStage.show(s);
+  read: (text2) => readSong(text2.trim().replace(/^[^#]*#/, ""), instruments2)
+}, guard((s) => {
+  let tuned2 = tuningFor(tunedInstruments, s.head, s.tuning);
+  tuned2 && library.setTuning(tuned2), sessionStage.show(s);
   let checking = s.screen === "checkFirst" || s.screen === "tuneOnly";
-  checking && places.check.hidden && tunerStage?.use(tunerView()), checking || places.check.replaceChildren(), places.check.hidden = !checking, places.game.hidden = s.screen !== "song", headMenu.value = s.head?.name ?? "", checkMenu.value = String(s.checkAfter);
-});
+  checking && places.check.hidden && tunerStage?.use(tunerView()), checking || (tunerStage?.clear(), places.check.replaceChildren()), places.check.hidden = !checking, places.game.hidden = s.screen !== "song", offerLowG.checked = s.offerLowG, checkMenu.value = String(s.checkAfter);
+}));
 function readAddress() {
   if (/[#&](v|notes)=/.test(location.hash)) {
     session.send({ name: "link", data: { text: location.hash } });

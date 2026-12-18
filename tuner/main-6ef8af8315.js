@@ -63,6 +63,33 @@ async function openMicrophone(onSound, onInterrupted) {
   return { rate: context.sampleRate, settings: track.getSettings(), label: track.label, close };
 }
 
+// src/shared/broken-view.ts
+function brokenView(place2) {
+  let shown2 = false;
+  return {
+    show() {
+      if (shown2) throw new Error("The broken look fails to draw, for testing");
+      shown2 = true;
+      place2.append("Half drawn by the broken look");
+    }
+  };
+}
+
+// src/shared/report.ts
+function report(error) {
+  if (typeof reportError === "function") reportError(error);
+  else console.error(error);
+}
+function guard(listener) {
+  return (...args) => {
+    try {
+      listener(...args);
+    } catch (error) {
+      report(error);
+    }
+  };
+}
+
 // src/shared/settings.ts
 function addSettings(gear, sheet2, looks, current, use) {
   const list = sheet2.querySelector("fieldset");
@@ -88,21 +115,52 @@ function addSettings(gear, sheet2, looks, current, use) {
 // src/shared/stage.ts
 var Stage = class {
   view = null;
+  /** Whether the view on the page is the one asked for or the fallback. */
+  kind = "asked";
   last = null;
   place;
   actions;
-  constructor(place2, actions) {
+  options;
+  constructor(place2, actions, options2) {
     this.place = place2;
     this.actions = actions;
+    this.options = options2;
   }
   use(make) {
-    this.place.replaceChildren();
-    this.view = make(this.place, this.actions);
-    if (this.last !== null) this.view.show(this.last);
+    this.draw(make, "asked");
   }
   show(snapshot) {
     this.last = snapshot;
-    this.view?.show(snapshot);
+    if (this.view === null) return;
+    try {
+      this.view.show(snapshot);
+    } catch (error) {
+      this.failed(error, this.kind);
+    }
+  }
+  /** Takes the view off the page: it is shown nothing more, as what it would draw on is gone. The
+   * latest snapshot is kept, for the next view. */
+  clear() {
+    this.place.replaceChildren();
+    this.view = null;
+  }
+  /** Makes a view in an empty place and shows it the latest snapshot. */
+  draw(make, kind) {
+    this.clear();
+    try {
+      const view = make(this.place, this.actions);
+      this.view = view;
+      this.kind = kind;
+      if (this.last !== null) view.show(this.last);
+    } catch (error) {
+      this.failed(error, kind);
+    }
+  }
+  /** A view failed: it goes, emptying the place it may have half drawn; then the fallback, unless that was what failed. */
+  failed(error, kind) {
+    this.clear();
+    this.options.report(error);
+    if (kind === "asked" && this.options.fallback) this.draw(this.options.fallback, "fallback");
   }
 };
 
@@ -298,9 +356,9 @@ var Listening = class {
   attempt = 0;
   open;
   report;
-  constructor(open, report) {
+  constructor(open, report2) {
     this.open = open;
-    this.report = report;
+    this.report = report2;
   }
   async start() {
     this.wanted = true;
@@ -342,10 +400,32 @@ var Listening = class {
   }
 };
 
+// src/shared/tunings.ts
+function tuned(instrument) {
+  if (!instrument.tunings?.length) return [{ ...instrument }];
+  return instrument.tunings.map((t) => ({ ...instrument, strings: t.strings, tuning: { name: t.name }, heads: instrument.heads.map((h) => ({ ...h })) }));
+}
+var allTuned = (instruments2) => instruments2.flatMap((i) => tuned(i));
+
+// src/tuner/octave.ts
+var LOWER = 250;
+var HIGHER = 50;
+var centsBetween = (hz4, reference) => 1200 * Math.log2(hz4 / reference);
+function strungAs(chosen, requested, cents, others) {
+  const target = chosen.strings[requested].hz, heard = target * 2 ** (cents / 1200);
+  const other = others.find((o) => {
+    const there = o.strings[requested]?.hz;
+    if (!o.tuning || there === void 0 || Math.abs(centsBetween(there, target)) < 100) return false;
+    return Math.abs(centsBetween(heard, there)) <= (there < target ? LOWER : HIGHER);
+  });
+  return other?.tuning.name ?? null;
+}
+
 // src/tuner/controller.ts
 var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicrophone", NotFoundError: "noMicrophone" };
 var beginning = () => ({ requested: 0, done: [], phase: "tuning" });
 var checkBeginning = () => ({ requested: 0, done: [], phase: "checking" });
+var NOTICE_HOLD = 1e3;
 var Controller = class {
   parts;
   publish;
@@ -356,6 +436,12 @@ var Controller = class {
   heard = null;
   news = null;
   listening = "no";
+  /** The string being tuned, heard where another tuning has it; until it is heard otherwise. */
+  strung = null;
+  /** When the notice last fired. */
+  strungAt = 0;
+  /** The tuning last in use, kept while on an instrument with only one, such as a guitar. */
+  lastTuning;
   problem = "notStarted";
   /** Zero until the core has been started. */
   rate = 0;
@@ -363,9 +449,10 @@ var Controller = class {
   constructor(parts, publish) {
     this.parts = parts;
     this.publish = publish;
-    this.choices = parts.instruments.flatMap((instrument) => instrument.heads.map((head) => ({ instrument, head })));
-    this.choice = this.find(parts.headName);
-    if (parts.headName && this.choice.head.name !== parts.headName && this.choice.head.formerly?.includes(parts.headName)) parts.remember(this.choice.head.name);
+    this.choices = allTuned(parts.instruments).flatMap((instrument) => instrument.heads.map((head) => ({ instrument, head })));
+    this.lastTuning = parts.tuningName ?? null;
+    this.choice = this.find(parts.headName, this.lastTuning);
+    if (parts.headName && this.choice.head.name !== parts.headName && this.choice.head.formerly?.includes(parts.headName)) parts.remember(this.choice.head.name, this.tuning());
     this.microphone = new Listening(
       (interrupted) => parts.openMicrophone((s) => this.hear(s), interrupted),
       (status, mic, error) => {
@@ -406,7 +493,7 @@ var Controller = class {
     if (this.rate) this.parts.core.startOver();
     this.mode = "tune";
     this.progress = beginning();
-    this.heard = this.news = null;
+    this.heard = this.news = this.strung = null;
     this.send();
   }
   /** Shows the check's start at once, so an earlier check's "finished" isn't reported again. */
@@ -414,7 +501,7 @@ var Controller = class {
     if (this.rate) this.parts.core.startCheck();
     this.mode = "check";
     this.progress = checkBeginning();
-    this.heard = this.news = null;
+    this.heard = this.news = this.strung = null;
     this.send();
   }
   chooseString(string) {
@@ -422,16 +509,26 @@ var Controller = class {
     this.moveTo({ ...this.progress, requested: string });
     this.send();
   }
-  chooseHead(name) {
+  chooseHead(name, tuning) {
+    this.change(this.find(name, tuning === void 0 ? this.tuning() ?? this.lastTuning : tuning));
+    this.send();
+  }
+  chooseTuning(name) {
+    this.change(this.find(this.choice.head.name, name));
+    this.send();
+  }
+  /** To another head, tuning or both. Changing only the head keeps what has been tuned. Another
+   * tuning is another instrument, so the core starts again. */
+  change(choice) {
     const old = this.choice.instrument;
-    this.choice = this.find(name);
-    this.parts.remember(this.choice.head.name);
-    if (this.choice.instrument !== old) {
+    this.choice = choice;
+    this.lastTuning = this.tuning() ?? this.lastTuning;
+    this.parts.remember(choice.head.name, this.tuning());
+    if (choice.instrument !== old) {
       this.progress = this.mode === "check" ? checkBeginning() : beginning();
-      this.heard = this.news = null;
+      this.heard = this.news = this.strung = null;
       if (this.rate) this.startCore(this.rate);
     }
-    this.send();
   }
   hear(sound) {
     if (this.listening !== "yes") return;
@@ -450,11 +547,22 @@ var Controller = class {
       }
     }
     this.progress = progress;
-    if (state.kind !== "notSure") this.heard = { reading: state, at };
+    if (state.kind !== "notSure") {
+      const { instrument } = this.choice, tuning = strungAs(instrument, progress.requested, state.cents, this.tunings().filter((i) => i !== instrument));
+      if (tuning) {
+        this.strung = { tuning, set: this.tuning() };
+        this.strungAt = at;
+      } else if (this.strung && at - this.strungAt >= NOTICE_HOLD) this.strung = null;
+      this.heard = this.strung ? null : { reading: state, at };
+    }
     this.send();
   }
+  /** The chosen instrument in each of its tunings. */
+  tunings() {
+    return [...new Set(this.choices.map((c) => c.instrument))].filter((i) => i.name === this.choice.instrument.name);
+  }
   moveTo(progress) {
-    if (progress.requested !== this.progress.requested) this.heard = this.news = null;
+    if (progress.requested !== this.progress.requested) this.heard = this.news = this.strung = null;
     this.progress = progress;
   }
   listenAt(rate) {
@@ -473,21 +581,29 @@ var Controller = class {
     this.parts.core.request(this.progress.requested);
     if (this.mode === "check") this.parts.core.startCheck();
   }
-  find(name) {
-    return this.choices.find((c) => c.head.name === name) ?? this.choices.find((c) => name !== null && c.head.formerly?.includes(name)) ?? this.choices[0];
+  /** By head, or a name it had before, and tuning; a missing or unknown tuning is the instrument's first. */
+  find(name, tuning) {
+    const inTuning = (cs) => cs.find((c) => c.instrument.tuning?.name === tuning) ?? cs[0];
+    return inTuning(this.choices.filter((c) => c.head.name === name)) ?? inTuning(this.choices.filter((c) => name !== null && c.head.formerly?.includes(name))) ?? this.choices[0];
+  }
+  tuning() {
+    return this.choice.instrument.tuning?.name ?? null;
   }
   send() {
     const now = this.parts.now(), { heard, news, progress } = this;
     this.publish({
       ...this.choice,
-      headNames: this.choices.map((c) => c.head.name),
+      headNames: [...new Set(this.choices.map((c) => c.head.name))],
       progress,
+      tunings: this.tunings().flatMap((i) => i.tuning ? [i.tuning.name] : []),
       heard: heard && { reading: heard.reading, msAgo: now - heard.at },
       news: news && { kind: news.kind, string: news.string, msAgo: now - news.at },
       listening: this.listening,
       problem: this.problem,
       canStartOver: progress.phase !== "tuning" || progress.done.includes(true),
-      mode: this.mode
+      mode: this.mode,
+      strungAs: this.strung,
+      lowGOffered: this.parts.lowGOffered?.() ?? true
     });
   }
 };
@@ -528,6 +644,34 @@ var Core = class _Core {
     return JSON.parse(new TextDecoder().decode(bytes));
   }
 };
+
+// src/tuner/kept.ts
+function kept(store) {
+  const read = (key) => {
+    try {
+      return store.read(key);
+    } catch {
+      return null;
+    }
+  };
+  const write = (key, value) => {
+    try {
+      store.write(key, value);
+    } catch {
+    }
+  };
+  const offerLowG2 = read("offerLowG") === "true";
+  return {
+    headName: read("head"),
+    tuningName: offerLowG2 ? read("tuning") : null,
+    offerLowG: offerLowG2,
+    // An instrument with only one tuning, such as a guitar, leaves the tuning kept for a ukulele alone.
+    remember: (head, tuning) => {
+      write("head", head);
+      if (tuning !== null) write("tuning", tuning);
+    }
+  };
+}
 
 // src/shared/practice.ts
 var Practice = class {
@@ -602,7 +746,117 @@ var LOOKS = {
 };
 
 // src/tuner/views/console.css
-var console_default = "/* Only when this view is the whole page (directly in its main). */\nbody:has(>main>.console){padding:8px}\n.console{--rail:16px;--gap:4px;\nflex:1;width:100%;max-width:36em;display:flex;flex-direction:column;gap:var(--gap);color:var(--ink);text-transform:var(--letters);line-height:1.15;\nfont-family:var(--font);font-weight:600;font-stretch:condensed}\n.console p{margin:0}.console i{display:block}\n\n/* Frame: an elbow is a box with two thick borders and one round corner. */\n.console header,.console section,.console footer{position:relative;padding-left:calc(var(--rail) + 6px)}\n.elbow{position:absolute;left:0;top:0;width:44px;height:26px;color:var(--trim);border:0 solid;border-width:14px 0 0 var(--rail);border-top-left-radius:24px}\n.elbow.low{top:auto;bottom:0;border-width:0 0 14px var(--rail);border-radius:0 0 0 24px}\n.title,.bars,.order,.choice{display:flex;gap:var(--gap)}\n.title{height:18px;align-items:center;padding-left:28px;margin-bottom:8px}.title .elbow{height:30px;border-top-width:18px}\n.count{color:var(--ask);font-size:17px;white-space:nowrap;padding:0 4px}\n.bar{flex:1;height:100%;background:var(--trim);border-radius:0 9px 9px 0}\n.choice{height:38px;margin-bottom:8px}.cap{width:18px;background:var(--note);border-radius:19px 0 0 19px}.block{width:7px;background:var(--note)}\n.console #instrument{flex:1;min-width:0;height:100%;border:0;border-radius:0;background:var(--panel);color:var(--note);font:inherit;font-size:clamp(14.5px,4.1vw,22px);text-transform:inherit;padding:0 8px;align-items:center;white-space:nowrap}\n.string{background:var(--panel);font-size:13px;padding:0 7px;text-align:right;display:grid;align-content:center;white-space:nowrap}\nheader .bars{height:8px;padding-left:22%}header .bars i:nth-child(1){flex:3;background:var(--ask)}header .bars i:nth-child(2){flex:5;background:var(--ink)}header .bars i:nth-child(3){width:14px;background:var(--trim2)}\nheader>.elbow.low{top:34px;width:calc(22% + 13px);height:auto;color:var(--trim2);border-bottom-width:8px}\n.console section{flex:1;display:flex;flex-direction:column}\nsection>.elbow{color:var(--trim2);height:54px;border-top-width:9px}\n.rail{position:absolute;left:0;top:58px;bottom:0;width:var(--rail);background:var(--trim)}\n.order{min-height:20px;padding-left:26px;align-items:start}.order i{height:9px;background:var(--trim3);flex:1;min-width:8px}.order i:last-child{flex:0 0 14px}\n#advice{font-size:16px;line-height:1;padding:0 3px;text-align:center;transition:opacity .15s}#advice.long{font-size:13.5px}#advice:empty{display:none}#advice.faded{opacity:.65;transition:opacity .9s}\n.console footer{padding:0 24px 0 calc(var(--rail) + 8px)}\nfooter .elbow{color:var(--note);width:34px;height:38px;border-width:10px 0 0 var(--rail);border-radius:0}\nfooter .elbow.right{left:auto;right:0;width:34px;border-width:10px var(--rail) 0 0;border-top-right-radius:20px}\nfooter .elbow.low{color:var(--trim2);top:42px;height:auto;border-width:0 0 10px var(--rail);border-radius:0 0 0 20px}\nfooter .elbow.low.right{border-width:0 var(--rail) 10px 0;border-radius:0 0 20px 0}\nfooter .bars{height:10px;padding:0 14px}footer .bars i{flex:3;background:var(--ink)}footer .bars i:nth-child(2){background:var(--ask)}footer .bars i:nth-child(3){flex:2;background:var(--trim)}footer .bars i:nth-child(4){background:linear-gradient(var(--trim) 35%,var(--back) 35% 55%,color-mix(in srgb,var(--trim2) 85%,var(--back)) 55%)}\nfooter .bar{height:10px;border-radius:0;margin:0 14px}\n.console #caption{min-height:44px;max-width:none;margin:5px 0;display:grid;place-content:center;font-size:19px;color:var(--ink)}.console #caption.long{font-size:14.5px}\n.buttons{display:flex;justify-content:center;gap:14px;height:40px;margin-bottom:7px}\n/* In a check the menu is hidden and the bar fills its place. Its only button is Try again, when that can help. */\n.choice:has(#instrument[hidden]) .block{flex:1}.buttons:not(:has(button:not([hidden]))){display:none}\n.console button{font:inherit;font-size:18px;white-space:nowrap;text-transform:inherit;color:var(--noteInk);border:0;padding:0 1.2em;background:var(--ask)}.console #start{position:relative;background:var(--accent);font-weight:600;padding:0 1.2em}.console #start::before{content:'';position:absolute;inset:1px -5px;border:solid var(--accent);border-width:0 2px;border-radius:inherit}\n\n/* One unit of the drawing is --u. The neck's right edge is 200 of them from the left, and the meter gets what is left. */\n.stage{flex:1 1 0;min-height:330px;container-type:size;position:relative}\n#picture,.gauge{--u:min(100cqh / 532,70cqw / 288);--left:max(0px,min((100cqw - 288 * var(--u)) / 2,100cqw - 200 * var(--u) - 220px));position:absolute;bottom:0}\n#picture{left:var(--left);width:calc(288 * var(--u));height:calc(532 * var(--u));overflow:visible;clip-path:inset(-30px -30px 0);touch-action:manipulation;max-width:none}\n\n/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */\n@property --now{syntax:'<color>';inherits:true;initial-value:transparent}\n@property --shine{syntax:'<length>';inherits:true;initial-value:0px}\n#picture,.gauge{--now:var(--note);--shine:0px;transition:--now .9s ease-out,--shine .9s ease-out}\n#picture.live,.gauge.live{--shine:var(--glow);transition:--now .15s,--shine .15s}\n#picture.live.sharp,.gauge.live.sharp{--now:var(--sharp)}#picture.live.inTune,.gauge.live.inTune,#picture.live.inTune .done.chosen{--now:var(--good)}#picture.checkPeg,.gauge.checkPeg{--now:var(--ask);--shine:var(--glow)}\n\n#picture path,#picture rect,#picture circle{fill:none;stroke-linecap:round;stroke-linejoin:round}\n#picture .outline{stroke:var(--line);stroke-width:3}#picture rect.outline{fill:var(--back)}.fret{stroke:var(--faint);stroke-width:2.5}\n#picture .inset{stroke:var(--edge);stroke-width:15}#picture .inset.cover{stroke:var(--back);stroke-width:12.5}.guide{stroke:var(--edge);stroke-width:1.2}\n.post{stroke:var(--faint);stroke-width:2}#picture .string{stroke:var(--faint);stroke-width:2}\n#picture .touch{stroke:transparent;stroke-width:13;stroke-linecap:butt;cursor:pointer}\n#picture .string.chosen{stroke:var(--now);stroke-width:3;transition:stroke-width .9s}#picture.live .string.chosen{stroke-width:5.5;transition:stroke-width .15s}\n.post.chosen{stroke:var(--now)}#picture .post.chosen .inner{fill:var(--now)}\n.string.chosen,.post.chosen,.peg.chosen{filter:drop-shadow(0 0 var(--shine) var(--now)) drop-shadow(0 0 calc(var(--shine) / 2) var(--now))}\n#picture .core{stroke:transparent;stroke-width:1.8;transition:stroke .9s}#picture.live .core.chosen{stroke:color-mix(in srgb,var(--now) 50%,var(--bright));transition:stroke .15s}\n.buzz{stroke:var(--now);stroke-width:1.2;opacity:0;transition:opacity .9s}.live .buzz.chosen{opacity:.75;transition:opacity .15s;animation:buzz .5s ease-in-out infinite alternate}@keyframes buzz{from{opacity:.4}to{opacity:.9}}\n.peg{cursor:pointer;outline:none;--peg:color-mix(in srgb,var(--ink) 80%,var(--soft))}.peg text{font-size:19px;fill:var(--peg)}\n#picture .knob{fill:color-mix(in srgb,var(--edge),var(--back))}#picture :is(.knob,.shaft){stroke:color-mix(in srgb,var(--edge) 73%,var(--peg));stroke-width:2.5}\n#picture .ring{fill:transparent;stroke:transparent;stroke-width:2.5}#picture .tick{display:none;stroke:var(--goodInk);stroke-width:2.5}\n#picture .peg.chosen .knob{stroke:var(--now);fill:color-mix(in srgb,var(--now) 22%,var(--back));transition:fill .9s}.peg.chosen .shaft{stroke:var(--now)!important}.peg.chosen text{fill:var(--now);transition:fill .9s}\n/* Finished: green, with a tick. */\n#picture .post.done .inner{fill:color-mix(in srgb,var(--good) 55%,var(--back));stroke:var(--good)}#picture .peg.done .knob{fill:var(--good);stroke:color-mix(in srgb,var(--good) 80%,var(--bright))}#picture .peg.done .shaft{stroke:var(--good)!important}\n.peg.done{filter:drop-shadow(0 0 calc(var(--glow) * .83) color-mix(in srgb,var(--good) 80%,var(--back)))}#picture .peg.done text{fill:var(--goodInk);transform:translateX(6px)}#picture .peg.done .tick{display:inline}\n#picture:not(.live,.checkPeg) .done.chosen{--now:var(--good)}\n/* Sounding: the peg fills and gets a ring. */\n#picture.live .peg.chosen .knob,#picture.checkPeg .peg.chosen .knob{fill:var(--now);stroke:color-mix(in srgb,var(--now) 65%,var(--bright));transition:fill .15s}#picture.live .peg.chosen text,#picture.checkPeg .peg.chosen text{fill:var(--noteInk);transition:fill .15s}\n#picture.live.inTune .peg.done.chosen text{fill:var(--goodInk);transition:none}\n#picture .peg.chosen .ring{transition:stroke .9s}#picture.live .peg.chosen .ring,#picture.checkPeg .peg.chosen .ring{stroke:var(--now);transition:stroke .15s}\n#picture .peg.suspected .ring{stroke:var(--bright);stroke-dasharray:5 5}#picture .string.suspected{stroke:var(--bright);stroke-width:3;stroke-dasharray:7 6}\n#picture .peg:focus-visible .ring{stroke:color-mix(in srgb,var(--focus) 45%,var(--bright));stroke-width:4}\n\n.gauge{left:calc(var(--left) + 200 * var(--u) + 10px);right:2px;max-width:300px;display:grid;gap:4px;font-size:13px}\n.gauge{overflow-x:clip}.gauge p{white-space:nowrap}\n.name{display:flex;gap:6px;color:var(--trim2);font-size:14px}.name i{flex:1;background:var(--trim2)}\n.status{background:var(--panel);color:var(--now);padding:3px 6px;font-size:14px}\n.stripe{display:flex;gap:3px;height:4px}.stripe i{flex:3;background:var(--trim2)}.stripe i:nth-child(2){flex:1;background:var(--trim)}.stripe i:nth-child(3){flex:4;background:var(--trim3)}\n.scale{position:relative;height:13px;font-size:12px;margin:0 12px}.scale span{position:absolute;transform:translateX(-50%)}\n.track{position:relative;height:42px;display:flex;margin:0 12px}\n.light{flex:1;margin:0 1px;display:grid!important;align-content:space-between;--lamp:var(--ink)}.light:nth-child(-n+4),.light:nth-child(n+17):nth-child(-n+20){--lamp:var(--trim3)}\n.light::before,.light::after{content:'';height:14px;border:1px solid var(--edge);transition:background .9s,border-color .9s,box-shadow .9s}\n.lit::before,.lit::after{background:color-mix(in srgb,var(--lamp) 45%,var(--back));border-color:transparent}\n.live .lit::before,.live .lit::after{background:var(--lamp);box-shadow:0 0 calc(var(--glow) * .83) var(--lamp);transition-duration:.15s}.gauge.inTune .light.lit{--lamp:var(--good)}\n.track::before{content:'';position:absolute;left:0;right:0;top:19px;height:4px;background:var(--edge)}\n.zero{position:absolute;left:50%;top:-1px;bottom:-1px;width:6px;margin-left:-3px;background:var(--trim2);outline:2px solid var(--back)}\n.needle{position:absolute;inset:0;transition:transform .12s linear}.needle i{position:absolute;left:50%;top:-2px;bottom:-5px;width:2px;margin-left:-1px;background:var(--now)}\n.needle i::after{content:'';position:absolute;left:-5px;top:17px;width:12px;height:12px;background:var(--now);outline:2px solid var(--back);box-shadow:0 0 var(--shine) var(--now)}\n.gauge:not(.read) .needle{display:none}\n.value{position:relative;left:clamp(36px,12px + (100% - 24px) * var(--at),100% - 36px);width:max-content;height:16px;transform:translateX(-50%);color:var(--now);font-size:15px;line-height:16px}\n.numbers{display:grid;gap:2px;border-left:6px solid var(--edge)}.numbers p{background:var(--panel);padding:2px 6px}\n@container (max-height:350px){.gauge{gap:2px}.stripe{display:none}}\n@supports (appearance:base-select){.console #instrument::picker(select){background:var(--back);border:2px solid var(--note);border-radius:0 var(--round) var(--round) 0}\n.console #instrument option{border-color:var(--edge);color:var(--ink);font-size:17px}.console #instrument option::checkmark{color:var(--note)}}\n@media (prefers-reduced-motion:reduce){.buzz,.live .buzz.chosen{animation:none}.needle{transition:none}}\n\n/* A phone on its side: the drawing and meter fill the height on the left, and the rest of the frame sits beside them. */\n@media (orientation:landscape) and (max-height:600px){\n.console{min-height:0;max-width:60em;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:var(--gap) 10px}\n.console section{grid-area:1/1/3;min-height:0}.console header{grid-area:1/2}.console footer{grid-area:2/2;align-self:end}\n.stage{min-height:0}\n/* On the tuner page, room under the buttons for the note about sound. */\nbody:has(>main>.console) .console footer{margin-bottom:30px}\n}\n";
+var console_default = `/* Only when this view is the whole page (directly in its main). */
+body:has(>main>.console){padding:8px}
+.console{--rail:16px;--gap:4px;
+flex:1;width:100%;max-width:36em;display:flex;flex-direction:column;gap:var(--gap);color:var(--ink);text-transform:var(--letters);line-height:1.15;
+font-family:var(--font);font-weight:600;font-stretch:condensed}
+.console p{margin:0}.console i{display:block}
+
+/* Frame: an elbow is a box with two thick borders and one round corner. */
+.console header,.console section,.console footer{position:relative;padding-left:calc(var(--rail) + 6px)}
+.elbow{position:absolute;left:0;top:0;width:44px;height:26px;color:var(--trim);border:0 solid;border-width:14px 0 0 var(--rail);border-top-left-radius:24px}
+.elbow.low{top:auto;bottom:0;border-width:0 0 14px var(--rail);border-radius:0 0 0 24px}
+.title,.bars,.order,.choice{display:flex;gap:var(--gap)}
+.title{height:18px;align-items:center;padding-left:28px;margin-bottom:8px}.title .elbow{height:30px;border-top-width:18px}
+.count{color:var(--ask);font-size:17px;white-space:nowrap;padding:0 4px}
+.bar{flex:1;height:100%;background:var(--trim);border-radius:0 9px 9px 0}
+.choice{height:38px;margin-bottom:8px}.cap{width:18px;background:var(--note);border-radius:19px 0 0 19px}.block{width:7px;background:var(--note)}
+.console #instrument{flex:1;min-width:0;height:100%;border:0;border-radius:0;background:var(--panel);color:var(--note);font:inherit;font-size:clamp(14.5px,4.1vw,22px);text-transform:inherit;padding:0 8px;align-items:center;white-space:nowrap}
+.string{background:var(--panel);font-size:13px;padding:0 7px;text-align:right;display:grid;align-content:center;white-space:nowrap}
+header .bars{height:8px;padding-left:22%}header .bars i:nth-child(1){flex:3;background:var(--ask)}header .bars i:nth-child(2){flex:5;background:var(--ink)}header .bars i:nth-child(3){width:14px;background:var(--trim2)}
+header>.elbow.low{top:34px;width:calc(22% + 13px);height:auto;color:var(--trim2);border-bottom-width:8px}
+.console section{flex:1;display:flex;flex-direction:column}
+section>.elbow{color:var(--trim2);height:54px;border-top-width:9px}
+.rail{position:absolute;left:0;top:58px;bottom:0;width:var(--rail);background:var(--trim)}
+.order{min-height:20px;padding-left:26px;align-items:start}.order i{height:9px;background:var(--trim3);flex:1;min-width:8px}.order i:last-child{flex:0 0 14px}
+#advice{font-size:16px;line-height:1;padding:0 3px;text-align:center;transition:opacity .15s}#advice.long{font-size:13.5px}#advice:empty{display:none}#advice.faded{opacity:.65;transition:opacity .9s}
+.console footer{padding:0 24px 0 calc(var(--rail) + 8px)}
+footer .elbow{color:var(--note);width:34px;height:38px;border-width:10px 0 0 var(--rail);border-radius:0}
+footer .elbow.right{left:auto;right:0;width:34px;border-width:10px var(--rail) 0 0;border-top-right-radius:20px}
+footer .elbow.low{color:var(--trim2);top:42px;height:auto;border-width:0 0 10px var(--rail);border-radius:0 0 0 20px}
+footer .elbow.low.right{border-width:0 var(--rail) 10px 0;border-radius:0 0 20px 0}
+footer .bars{height:10px;padding:0 14px}footer .bars i{flex:3;background:var(--ink)}footer .bars i:nth-child(2){background:var(--ask)}footer .bars i:nth-child(3){flex:2;background:var(--trim)}footer .bars i:nth-child(4){background:linear-gradient(var(--trim) 35%,var(--back) 35% 55%,color-mix(in srgb,var(--trim2) 85%,var(--back)) 55%)}
+footer .bar{height:10px;border-radius:0;margin:0 14px}
+.console #caption{min-height:44px;max-width:none;margin:5px 0;display:grid;place-content:center;font-size:19px;color:var(--ink)}.console #caption.long{font-size:14.5px}
+.buttons{display:flex;justify-content:center;gap:14px;height:40px;margin-bottom:7px}
+/* In a check the menu is hidden and the bar fills its place. Its only button is Try again, when that can help. */
+.choice:has(#instrument[hidden]) .block{flex:1}.buttons:not(:has(button:not([hidden]))){display:none}
+.console button{font:inherit;font-size:18px;white-space:nowrap;text-transform:inherit;color:var(--noteInk);border:0;padding:0 1.2em;background:var(--ask)}.console #start{position:relative;background:var(--accent);font-weight:600;padding:0 1.2em}.console #start::before{content:'';position:absolute;inset:1px -5px;border:solid var(--accent);border-width:0 2px;border-radius:inherit}
+
+/* One unit of the drawing is --u. The neck's right edge is 200 of them from the left, and the meter gets what is left. */
+.stage{flex:1 1 0;min-height:330px;container-type:size;position:relative}
+#picture,.gauge{--u:min(100cqh / 532,70cqw / 288);--left:max(0px,min((100cqw - 288 * var(--u)) / 2,100cqw - 200 * var(--u) - 220px));position:absolute;bottom:0}
+#picture{left:var(--left);width:calc(288 * var(--u));height:calc(532 * var(--u));overflow:visible;clip-path:inset(-30px -30px 0);touch-action:manipulation;max-width:none}
+
+/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */
+@property --now{syntax:'<color>';inherits:true;initial-value:transparent}
+@property --shine{syntax:'<length>';inherits:true;initial-value:0px}
+#picture,.gauge{--now:var(--note);--shine:0px;transition:--now .9s ease-out,--shine .9s ease-out}
+#picture.live,.gauge.live{--shine:var(--glow);transition:--now .15s,--shine .15s}
+#picture.live.sharp,.gauge.live.sharp{--now:var(--sharp)}#picture.live.inTune,.gauge.live.inTune,#picture.live.inTune .done.chosen{--now:var(--good)}#picture.checkPeg,.gauge.checkPeg{--now:var(--ask);--shine:var(--glow)}
+
+#picture path,#picture rect,#picture circle{fill:none;stroke-linecap:round;stroke-linejoin:round}
+#picture .outline{stroke:var(--line);stroke-width:3}#picture rect.outline{fill:var(--back)}.fret{stroke:var(--faint);stroke-width:2.5}
+#picture .inset{stroke:var(--edge);stroke-width:15}#picture .inset.cover{stroke:var(--back);stroke-width:12.5}.guide{stroke:var(--edge);stroke-width:1.2}
+.post{stroke:var(--faint);stroke-width:2}#picture .string{stroke:var(--faint);stroke-width:2}
+#picture .touch{stroke:transparent;stroke-width:13;stroke-linecap:butt;cursor:pointer}
+#picture .string.chosen{stroke:var(--now);stroke-width:3;transition:stroke-width .9s}#picture.live .string.chosen{stroke-width:5.5;transition:stroke-width .15s}
+.post.chosen{stroke:var(--now)}#picture .post.chosen .inner{fill:var(--now)}
+.string.chosen,.post.chosen,.peg.chosen{filter:drop-shadow(0 0 var(--shine) var(--now)) drop-shadow(0 0 calc(var(--shine) / 2) var(--now))}
+#picture .core{stroke:transparent;stroke-width:1.8;transition:stroke .9s}#picture.live .core.chosen{stroke:color-mix(in srgb,var(--now) 50%,var(--bright));transition:stroke .15s}
+.buzz{stroke:var(--now);stroke-width:1.2;opacity:0;transition:opacity .9s}.live .buzz.chosen{opacity:.75;transition:opacity .15s;animation:buzz .5s ease-in-out infinite alternate}@keyframes buzz{from{opacity:.4}to{opacity:.9}}
+.peg{cursor:pointer;outline:none;--peg:color-mix(in srgb,var(--ink) 80%,var(--soft))}.peg text{font-size:19px;fill:var(--peg)}
+#picture .knob{fill:color-mix(in srgb,var(--edge),var(--back))}#picture :is(.knob,.shaft){stroke:color-mix(in srgb,var(--edge) 73%,var(--peg));stroke-width:2.5}
+#picture .ring{fill:transparent;stroke:transparent;stroke-width:2.5}#picture .tick{display:none;stroke:var(--goodInk);stroke-width:2.5}
+#picture .peg.chosen .knob{stroke:var(--now);fill:color-mix(in srgb,var(--now) 22%,var(--back));transition:fill .9s}.peg.chosen .shaft{stroke:var(--now)!important}.peg.chosen text{fill:var(--now);transition:fill .9s}
+/* Finished: green, with a tick. */
+#picture .post.done .inner{fill:color-mix(in srgb,var(--good) 55%,var(--back));stroke:var(--good)}#picture .peg.done .knob{fill:var(--good);stroke:color-mix(in srgb,var(--good) 80%,var(--bright))}#picture .peg.done .shaft{stroke:var(--good)!important}
+.peg.done{filter:drop-shadow(0 0 calc(var(--glow) * .83) color-mix(in srgb,var(--good) 80%,var(--back)))}#picture .peg.done text{fill:var(--goodInk);transform:translateX(6px)}#picture .peg.done .tick{display:inline}
+#picture:not(.live,.checkPeg) .done.chosen{--now:var(--good)}
+/* Sounding: the peg fills and gets a ring. */
+#picture.live .peg.chosen .knob,#picture.checkPeg .peg.chosen .knob{fill:var(--now);stroke:color-mix(in srgb,var(--now) 65%,var(--bright));transition:fill .15s}#picture.live .peg.chosen text,#picture.checkPeg .peg.chosen text{fill:var(--noteInk);transition:fill .15s}
+#picture.live.inTune .peg.done.chosen text{fill:var(--goodInk);transition:none}
+#picture .peg.chosen .ring{transition:stroke .9s}#picture.live .peg.chosen .ring,#picture.checkPeg .peg.chosen .ring{stroke:var(--now);transition:stroke .15s}
+#picture .peg.suspected .ring{stroke:var(--bright);stroke-dasharray:5 5}#picture .string.suspected{stroke:var(--bright);stroke-width:3;stroke-dasharray:7 6}
+#picture .peg:focus-visible .ring{stroke:color-mix(in srgb,var(--focus) 45%,var(--bright));stroke-width:4}
+
+.gauge{left:calc(var(--left) + 200 * var(--u) + 10px);right:2px;max-width:300px;display:grid;gap:4px;font-size:13px}
+.gauge{overflow-x:clip}.gauge p{white-space:nowrap}
+.name{display:flex;gap:6px;color:var(--trim2);font-size:14px}.name i{flex:1;background:var(--trim2)}
+.status{background:var(--panel);color:var(--now);padding:3px 6px;font-size:14px}
+.stripe{display:flex;gap:3px;height:4px}.stripe i{flex:3;background:var(--trim2)}.stripe i:nth-child(2){flex:1;background:var(--trim)}.stripe i:nth-child(3){flex:4;background:var(--trim3)}
+.scale{position:relative;height:13px;font-size:12px;margin:0 12px}.scale span{position:absolute;transform:translateX(-50%)}
+.track{position:relative;height:42px;display:flex;margin:0 12px}
+.light{flex:1;margin:0 1px;display:grid!important;align-content:space-between;--lamp:var(--ink)}.light:nth-child(-n+4),.light:nth-child(n+17):nth-child(-n+20){--lamp:var(--trim3)}
+.light::before,.light::after{content:'';height:14px;border:1px solid var(--edge);transition:background .9s,border-color .9s,box-shadow .9s}
+.lit::before,.lit::after{background:color-mix(in srgb,var(--lamp) 45%,var(--back));border-color:transparent}
+.live .lit::before,.live .lit::after{background:var(--lamp);box-shadow:0 0 calc(var(--glow) * .83) var(--lamp);transition-duration:.15s}.gauge.inTune .light.lit{--lamp:var(--good)}
+.track::before{content:'';position:absolute;left:0;right:0;top:19px;height:4px;background:var(--edge)}
+.zero{position:absolute;left:50%;top:-1px;bottom:-1px;width:6px;margin-left:-3px;background:var(--trim2);outline:2px solid var(--back)}
+.needle{position:absolute;inset:0;transition:transform .12s linear}.needle i{position:absolute;left:50%;top:-2px;bottom:-5px;width:2px;margin-left:-1px;background:var(--now)}
+.needle i::after{content:'';position:absolute;left:-5px;top:17px;width:12px;height:12px;background:var(--now);outline:2px solid var(--back);box-shadow:0 0 var(--shine) var(--now)}
+.gauge:not(.read) .needle{display:none}
+.value{position:relative;left:clamp(36px,12px + (100% - 24px) * var(--at),100% - 36px);width:max-content;height:16px;transform:translateX(-50%);color:var(--now);font-size:15px;line-height:16px}
+.numbers{display:grid;gap:2px;border-left:6px solid var(--edge)}.numbers p{background:var(--panel);padding:2px 6px}
+@container (max-height:350px){.gauge{gap:2px}.stripe{display:none}}
+@supports (appearance:base-select){.console #instrument::picker(select){background:var(--back);border:2px solid var(--note);border-radius:0 var(--round) var(--round) 0}
+.console #instrument option{border-color:var(--edge);color:var(--ink);font-size:17px}.console #instrument option::checkmark{color:var(--note)}}
+@media (prefers-reduced-motion:reduce){.buzz,.live .buzz.chosen{animation:none}.needle{transition:none}}
+
+/* A phone on its side: the drawing and meter fill the height on the left, and the rest of the frame sits beside them. */
+@media (orientation:landscape) and (max-height:600px){
+.console{min-height:0;max-width:60em;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:var(--gap) 10px}
+.console section{grid-area:1/1/3;min-height:0}.console header{grid-area:1/2}.console footer{grid-area:2/2;align-self:end}
+.stage{min-height:0}
+/* On the tuner page, room under the buttons for the note about sound. */
+body:has(>main>.console) .console footer{margin-bottom:30px}
+}
+/* The string being tuned sounds where the other tuning has it: a notice, and no reading (docs/low-g-plan.md, "Manual only"). */
+#strung{margin:6px 0;text-align:center;text-wrap:balance}
+/* With nothing to say it stays in the page, out of the way, so its words are announced when they come. */
+#strung:empty{position:absolute;margin:0}
+`;
 
 // src/tuner/views/problem-text.ts
 var ANDROID = "On Android, also check that your browser has the microphone permission in your device's Settings.";
@@ -622,11 +876,72 @@ function problemText(problem, pluck, checking = false) {
 }
 var canTryAgain = (problem) => problem === "microphoneBlocked" || problem === "microphoneStopped" || problem === "microphoneFailed";
 
+// src/tuner/views/headstock-picture.ts
+function needle(cents) {
+  return Math.sign(cents) * Math.sqrt(Math.min(Math.abs(cents), 100) / 100);
+}
+function picture(state) {
+  const nothing = { look: "listening", needle: null, cents: null, turn: null, suspected: null };
+  switch (state.kind) {
+    case "notSure":
+      return nothing;
+    // No needle or cents: any of them would hint at a direction.
+    case "notMoving":
+      return { ...nothing, look: "checkPeg" };
+    case "inTune":
+      return { ...nothing, look: "inTune", needle: needle(state.cents), cents: state.cents };
+    case "offPitch": {
+      const flat = state.direction === "tighten";
+      return {
+        look: flat ? "flat" : "sharp",
+        needle: needle(state.cents),
+        cents: state.cents,
+        turn: state.direction,
+        suspected: state.soundsLike
+      };
+    }
+  }
+}
+var NAMES = ["C", "C\u266F", "D", "D\u266F", "E", "F", "F\u266F", "G", "G\u266F", "A", "A\u266F", "B"];
+function noteName(hz4) {
+  const n = Math.round(69 + 12 * Math.log2(hz4 / 440));
+  return [NAMES[n % 12], Math.floor(n / 12) - 1];
+}
+var heardHz = (target, cents) => target * 2 ** (cents / 1200);
+var stringNumber = (instrument, i) => instrument.strings.length - i;
+
+// src/tuner/views/words.ts
+var NEWS_MS = 2500;
+function instructions(s, shown2, sounding) {
+  const { instrument, progress, problem, news } = s;
+  const name = (i, start = false) => {
+    const n = instrument.strings[i].name;
+    return start ? n[0].toUpperCase() + n.slice(1) : n;
+  };
+  const p = shown2.last, wanted = name(progress.requested);
+  const pluck = `Pluck string ${stringNumber(instrument, progress.requested)}, ${wanted}`;
+  const advice = p?.suspected != null ? `If it is the ${wanted} string, ${p.turn} it slowly` : p?.turn ? `${p.turn === "tighten" ? "Tighten" : "Loosen"} the peg` : "";
+  return {
+    advice: progress.phase === "checking" ? "" : advice,
+    caption: problem ? problemText(problem, pluck, s.mode === "check") : progress.phase === "checking" ? "Final check: play each string once" : shown2.checkPeg ? `The pitch isn't changing. Are you turning the ${wanted} peg?` : p?.suspected != null ? `Is that the ${wanted} string? It sounds like ${name(p.suspected)}.` : shown2.live ? sounding : progress.phase === "finished" ? "All in tune. Ready to play!" : news && news.msAgo < NEWS_MS ? news.kind === "slipped" ? `${name(news.string, true)} is a little off. Pluck it again.` : `${name(news.string, true)} is in tune. Next: ${wanted}` : pluck
+  };
+}
+var centsText = (cents) => `${cents > 0 ? "+" : "\u2212"}${Math.abs(cents).toFixed(0)}\xA2`;
+var readingText = (p) => p.look === "inTune" ? "IN TUNE \u2713" : `${p.look === "flat" ? "FLAT" : "SHARP"} \u2022 ${centsText(p.cents).replace("\xA2", " cents")}`;
+var agoText = (seconds) => seconds < 1 ? "just now" : seconds < 60 ? `${seconds}s ago` : "a while ago";
+function say(e, text) {
+  if (e.textContent !== text) e.textContent = text;
+}
+var strungText = (tuning, set, offered) => offered ? `Heard a ${tuning} string, but the G string setting says ${set}.` : `Heard a ${tuning} string. If yours is ${tuning}, turn on Offer Low G strings in the game's settings.`;
+
 // src/tuner/views/controls.ts
 var Controls = class {
   menu = document.createElement("select");
   start = document.createElement("button");
   again = document.createElement("button");
+  /** Says the string sounds as another tuning has it. Always in the page, with words only when there is
+   * something to say, so screen readers announce them. */
+  strung = document.createElement("p");
   names = "";
   constructor(actions) {
     this.menu.id = "instrument";
@@ -638,6 +953,8 @@ var Controls = class {
     this.menu.onchange = () => actions.chooseHead(this.menu.value);
     this.start.onclick = () => actions.start();
     this.again.onclick = () => actions.startOver();
+    this.strung.id = "strung";
+    this.strung.setAttribute("role", "status");
   }
   show(s) {
     if (this.names !== s.headNames.join()) {
@@ -651,6 +968,7 @@ var Controls = class {
     this.start.hidden = checking ? !canTryAgain(s.problem) : s.listening === "yes";
     this.start.disabled = s.listening === "starting";
     this.again.hidden = checking || !s.canStartOver;
+    say(this.strung, s.strungAs ? strungText(s.strungAs.tuning, s.strungAs.set, s.lowGOffered) : "");
   }
 };
 function chooseByTouch(picture2, actions) {
@@ -705,69 +1023,12 @@ function layout(strings, head) {
 }
 var stringLine = (p) => `M${p.stringX} ${p.postY}L${p.nutX} ${NUT_Y}L${p.endX} ${END_Y}`;
 
-// src/tuner/views/headstock-picture.ts
-function needle(cents) {
-  return Math.sign(cents) * Math.sqrt(Math.min(Math.abs(cents), 100) / 100);
-}
-function picture(state) {
-  const nothing = { look: "listening", needle: null, cents: null, turn: null, suspected: null };
-  switch (state.kind) {
-    case "notSure":
-      return nothing;
-    // No needle or cents: any of them would hint at a direction.
-    case "notMoving":
-      return { ...nothing, look: "checkPeg" };
-    case "inTune":
-      return { ...nothing, look: "inTune", needle: needle(state.cents), cents: state.cents };
-    case "offPitch": {
-      const flat = state.direction === "tighten";
-      return {
-        look: flat ? "flat" : "sharp",
-        needle: needle(state.cents),
-        cents: state.cents,
-        turn: state.direction,
-        suspected: state.soundsLike
-      };
-    }
-  }
-}
-var NAMES = ["C", "C\u266F", "D", "D\u266F", "E", "F", "F\u266F", "G", "G\u266F", "A", "A\u266F", "B"];
-function noteName(hz4) {
-  const n = Math.round(69 + 12 * Math.log2(hz4 / 440));
-  return [NAMES[n % 12], Math.floor(n / 12) - 1];
-}
-var heardHz = (target, cents) => target * 2 ** (cents / 1200);
-var stringNumber = (instrument, i) => instrument.strings.length - i;
-
 // src/tuner/views/shown.ts
 var GAP_MS = 250;
 function shown(heard) {
   if (!heard) return { last: null, live: false, checkPeg: false, secondsAgo: 0 };
   if (heard.reading.kind === "notMoving") return { last: null, live: false, checkPeg: true, secondsAgo: 0 };
   return { last: picture(heard.reading), live: heard.msAgo < GAP_MS, checkPeg: false, secondsAgo: Math.floor(heard.msAgo / 1e3) };
-}
-
-// src/tuner/views/words.ts
-var NEWS_MS = 2500;
-function instructions(s, shown2, sounding) {
-  const { instrument, progress, problem, news } = s;
-  const name = (i, start = false) => {
-    const n = instrument.strings[i].name;
-    return start ? n[0].toUpperCase() + n.slice(1) : n;
-  };
-  const p = shown2.last, wanted = name(progress.requested);
-  const pluck = `Pluck string ${stringNumber(instrument, progress.requested)}, ${wanted}`;
-  const advice = p?.suspected != null ? `If it is the ${wanted} string, ${p.turn} it slowly` : p?.turn ? `${p.turn === "tighten" ? "Tighten" : "Loosen"} the peg` : "";
-  return {
-    advice: progress.phase === "checking" ? "" : advice,
-    caption: problem ? problemText(problem, pluck, s.mode === "check") : progress.phase === "checking" ? "Final check: play each string once" : shown2.checkPeg ? `The pitch isn't changing. Are you turning the ${wanted} peg?` : p?.suspected != null ? `Is that the ${wanted} string? It sounds like ${name(p.suspected)}.` : shown2.live ? sounding : progress.phase === "finished" ? "All in tune. Ready to play!" : news && news.msAgo < NEWS_MS ? news.kind === "slipped" ? `${name(news.string, true)} is a little off. Pluck it again.` : `${name(news.string, true)} is in tune. Next: ${wanted}` : pluck
-  };
-}
-var centsText = (cents) => `${cents > 0 ? "+" : "\u2212"}${Math.abs(cents).toFixed(0)}\xA2`;
-var readingText = (p) => p.look === "inTune" ? "IN TUNE \u2713" : `${p.look === "flat" ? "FLAT" : "SHARP"} \u2022 ${centsText(p.cents).replace("\xA2", " cents")}`;
-var agoText = (seconds) => seconds < 1 ? "just now" : seconds < 60 ? `${seconds}s ago` : "a while ago";
-function say(e, text) {
-  if (e.textContent !== text) e.textContent = text;
 }
 
 // src/tuner/views/console-view.ts
@@ -814,6 +1075,7 @@ var ConsoleView = class {
     this.svg = place2.querySelector("svg");
     this.gauge = this.find('[aria-label="Pitch deviation"]');
     this.find(".cap").after(this.controls.menu);
+    this.find(".buttons").before(this.controls.strung);
     this.find(".buttons").append(this.controls.start, this.controls.again);
     chooseByTouch(this.svg, actions);
   }
@@ -900,7 +1162,65 @@ function peg(p, number, name, i, crowded) {
 }
 
 // src/tuner/views/headstock.css
-var headstock_default = "/* Upright, the parts sit straight in the page's column. Its type and buttons are its own, so it looks the same on any page. */\n.headstock{display:contents;font:16px var(--smallFont)}\n.headstock #caption{min-height:2.8em;margin:8px 0;font-size:1.2em;font-weight:600;text-align:center;max-width:24em;text-wrap:balance}\n.headstock button{font:inherit;color:var(--ink);background:var(--panel);border:1.5px solid var(--edge);border-radius:var(--pressRound);padding:.6em 1.2em}\n.headstock button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}\n.headstock #start{background:var(--accent);border-color:var(--accent);color:var(--goodInk);font-weight:650;padding:.8em 2em}.headstock #start:disabled{opacity:.6}\n#picture{flex:1 1 0;min-height:360px;width:100%;max-width:30em;margin-top:6px;touch-action:manipulation}\n#advice{min-height:1.4em;margin:12px 0 0;color:color-mix(in srgb,var(--bright) 35%,var(--soft));text-align:center;transition:opacity .15s}#advice.faded{opacity:.6;transition:opacity .9s}\n/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */\n@property --now{syntax:'<color>';inherits:true;initial-value:transparent}\n@property --shine{syntax:'<length>';inherits:true;initial-value:0px}\n#picture{--now:var(--line);--shine:0px;transition:--now .9s ease-out,--shine .9s ease-out}\n#picture.live{--shine:var(--glow);transition:--now .15s,--shine .15s}\n#picture.flat{--now:var(--note)}#picture.sharp{--now:var(--sharp)}#picture.inTune{--now:var(--good)}#picture.checkPeg{--now:var(--ask);--shine:var(--glow)}\n.outline,.nut,.fret,.string,.knob,.post,.ring{fill:none;stroke:var(--line);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}\n.nut{fill:var(--back)}.fret{stroke:var(--faint);stroke-width:1.5}.dot{fill:var(--faint)}\n.string{stroke:var(--faint);stroke-width:1.5}.string.chosen{stroke:var(--now);stroke-width:4.5}\n.post{stroke:var(--faint);fill:var(--back)}.knob{fill:var(--back)}.ring{stroke:none}.tap{fill:transparent}\n.peg{cursor:pointer;outline:none}.peg:focus-visible .ring{stroke:var(--focus)}\n.peg.chosen .knob,.peg.chosen .post,.peg.chosen .ring{stroke:var(--now)}.peg.chosen .inner{fill:var(--now)}\n.peg.chosen .knob{fill:none}\n.peg.chosen .ring{fill:color-mix(in srgb,var(--now) 14%,transparent)}\n.chosen{filter:drop-shadow(0 0 var(--shine) var(--now))}\n.suspected .knob,.suspected .post,.peg.suspected .ring{stroke:var(--bright)}.peg.suspected .ring{stroke-dasharray:5 5}.string.suspected{stroke:var(--bright);stroke-width:3;stroke-dasharray:7 6}\n.checkPeg .peg.chosen .ring{stroke-width:5}.checkPeg .string.chosen{stroke-width:3}\n.number{font:600 13px var(--font);fill:var(--soft)}.tick{display:none;fill:none;stroke:var(--goodInk);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}\n.peg.chosen .number{fill:color-mix(in srgb,var(--now) 18%,var(--bright))}\n/* Finished: filled green, with a tick on the post. */\n.peg.done{--done:color-mix(in srgb,var(--good) 65%,var(--edge))}.peg.done .knob{fill:var(--done);stroke:var(--done);filter:drop-shadow(0 0 calc(var(--glow) * .67) color-mix(in srgb,var(--good) 60%,var(--back)))}.peg.done .number{fill:var(--goodInk)}.peg.done .inner{fill:var(--done);stroke:var(--done);r:7px}.peg.done .tick{display:inline}\n/* The string being tuned: ringed while it sounds, dashed while it's quiet. */\n.peg.chosen .ring{opacity:0;transition:opacity .9s}.live .peg.chosen .ring,.checkPeg .peg.chosen .ring{opacity:1;transition:opacity .15s}\n#picture:not(.live):not(.checkPeg) .peg.chosen:not(.done) .knob{stroke-dasharray:3.5 3.5}\n.string.chosen{stroke-width:3;transition:stroke-width .9s}.live .string.chosen{stroke-width:4.5;transition:stroke-width .15s}\n.tag rect{fill:color-mix(in srgb,var(--faint) 10%,var(--panel));stroke:none}.tag text{font-size:9.5px;letter-spacing:.04em;fill:color-mix(in srgb,var(--ink) 20%,var(--soft));stroke:none;font-weight:600}.tag{transition:opacity .4s .6s}.live .tag{opacity:0;transition:none}.gauge:not(.read) .tag{display:none}\n.gauge text{font-family:var(--font)}.gauge{opacity:0;transition:opacity .3s}.gauge.here{opacity:1}\n.now,.old{stroke-linecap:round;stroke-linejoin:round}\n.now{opacity:0;transition:opacity .9s ease-out;fill:none;stroke:var(--now);stroke-width:2;filter:drop-shadow(0 0 var(--shine) var(--now))}\n.old{opacity:1;transition:opacity .9s ease-out;fill:none;stroke:color-mix(in srgb,var(--faint) 65%,var(--soft));stroke-width:1.3;stroke-dasharray:4 4}\n.live .gauge.here .now{opacity:1;transition:opacity .15s}.live .gauge.here .old{opacity:0;transition:opacity .15s}\n.now .arc{stroke-width:7}.now .needle{fill:var(--now)}.now text{fill:var(--now);stroke:none}\n.needle{transition:transform .12s linear}.gauge:not(.read) .needle,.gauge:not(.read) .reading{display:none}\n.note{font-size:20px;font-weight:650}.octave{font-size:13px}.reading{font-size:12px;font-weight:700}\n.old .reading{fill:var(--soft);stroke:none;font-weight:500;transition:opacity .4s .6s}.live .old .reading{opacity:0;transition:none}.pill{fill:color-mix(in srgb,var(--now) 22%,var(--back));stroke-width:1.5}\n.waves{stroke-width:1.6;animation:ring 1s ease-in-out infinite alternate}@keyframes ring{from{opacity:.25}to{opacity:.9}}\n@media (prefers-reduced-motion:reduce){.waves{animation:none}.needle{transition:none}}\n.reading.long{font-size:10.5px}\n\n/* A phone on its side: the drawing fills the height on the left, and everything else sits beside it. */\n@media (orientation:landscape) and (max-height:600px){\n.headstock{display:grid;flex:1 1 0;min-height:0;width:100%;max-width:52em;container-type:size;grid-template-columns:auto minmax(0,26em);grid-template-rows:1fr repeat(5,auto) 1fr;column-gap:32px;justify-content:center;justify-items:center;align-items:center}\n.headstock>#picture{grid-area:1/1/-1;width:calc(100cqh * 360 / 560);height:100cqh;min-height:0;max-width:none;margin:0}\n.headstock>#instrument{grid-area:2/2}.headstock>#advice{grid-area:3/2;margin-top:0}.headstock>#caption{grid-area:4/2}.headstock>#again{grid-area:5/2}.headstock>#start{grid-area:6/2}\n.headstock>#again:not([hidden])+#start{margin-top:10px}\n}\n";
+var headstock_default = `/* Upright, the parts sit straight in the page's column. Its type and buttons are its own, so it looks the same on any page. */
+.headstock{display:contents;font:16px var(--smallFont)}
+.headstock #caption{min-height:2.8em;margin:8px 0;font-size:1.2em;font-weight:600;text-align:center;max-width:24em;text-wrap:balance}
+.headstock button{font:inherit;color:var(--ink);background:var(--panel);border:1.5px solid var(--edge);border-radius:var(--pressRound);padding:.6em 1.2em}
+.headstock button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.headstock #start{background:var(--accent);border-color:var(--accent);color:var(--goodInk);font-weight:650;padding:.8em 2em}.headstock #start:disabled{opacity:.6}
+#picture{flex:1 1 0;min-height:360px;width:100%;max-width:30em;margin-top:6px;touch-action:manipulation}
+#advice{min-height:1.4em;margin:12px 0 0;color:color-mix(in srgb,var(--bright) 35%,var(--soft));text-align:center;transition:opacity .15s}#advice.faded{opacity:.6;transition:opacity .9s}
+/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */
+@property --now{syntax:'<color>';inherits:true;initial-value:transparent}
+@property --shine{syntax:'<length>';inherits:true;initial-value:0px}
+#picture{--now:var(--line);--shine:0px;transition:--now .9s ease-out,--shine .9s ease-out}
+#picture.live{--shine:var(--glow);transition:--now .15s,--shine .15s}
+#picture.flat{--now:var(--note)}#picture.sharp{--now:var(--sharp)}#picture.inTune{--now:var(--good)}#picture.checkPeg{--now:var(--ask);--shine:var(--glow)}
+.outline,.nut,.fret,.string,.knob,.post,.ring{fill:none;stroke:var(--line);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nut{fill:var(--back)}.fret{stroke:var(--faint);stroke-width:1.5}.dot{fill:var(--faint)}
+.string{stroke:var(--faint);stroke-width:1.5}.string.chosen{stroke:var(--now);stroke-width:4.5}
+.post{stroke:var(--faint);fill:var(--back)}.knob{fill:var(--back)}.ring{stroke:none}.tap{fill:transparent}
+.peg{cursor:pointer;outline:none}.peg:focus-visible .ring{stroke:var(--focus)}
+.peg.chosen .knob,.peg.chosen .post,.peg.chosen .ring{stroke:var(--now)}.peg.chosen .inner{fill:var(--now)}
+.peg.chosen .knob{fill:none}
+.peg.chosen .ring{fill:color-mix(in srgb,var(--now) 14%,transparent)}
+.chosen{filter:drop-shadow(0 0 var(--shine) var(--now))}
+.suspected .knob,.suspected .post,.peg.suspected .ring{stroke:var(--bright)}.peg.suspected .ring{stroke-dasharray:5 5}.string.suspected{stroke:var(--bright);stroke-width:3;stroke-dasharray:7 6}
+.checkPeg .peg.chosen .ring{stroke-width:5}.checkPeg .string.chosen{stroke-width:3}
+.number{font:600 13px var(--font);fill:var(--soft)}.tick{display:none;fill:none;stroke:var(--goodInk);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.peg.chosen .number{fill:color-mix(in srgb,var(--now) 18%,var(--bright))}
+/* Finished: filled green, with a tick on the post. */
+.peg.done{--done:color-mix(in srgb,var(--good) 65%,var(--edge))}.peg.done .knob{fill:var(--done);stroke:var(--done);filter:drop-shadow(0 0 calc(var(--glow) * .67) color-mix(in srgb,var(--good) 60%,var(--back)))}.peg.done .number{fill:var(--goodInk)}.peg.done .inner{fill:var(--done);stroke:var(--done);r:7px}.peg.done .tick{display:inline}
+/* The string being tuned: ringed while it sounds, dashed while it's quiet. */
+.peg.chosen .ring{opacity:0;transition:opacity .9s}.live .peg.chosen .ring,.checkPeg .peg.chosen .ring{opacity:1;transition:opacity .15s}
+#picture:not(.live):not(.checkPeg) .peg.chosen:not(.done) .knob{stroke-dasharray:3.5 3.5}
+.string.chosen{stroke-width:3;transition:stroke-width .9s}.live .string.chosen{stroke-width:4.5;transition:stroke-width .15s}
+.tag rect{fill:color-mix(in srgb,var(--faint) 10%,var(--panel));stroke:none}.tag text{font-size:9.5px;letter-spacing:.04em;fill:color-mix(in srgb,var(--ink) 20%,var(--soft));stroke:none;font-weight:600}.tag{transition:opacity .4s .6s}.live .tag{opacity:0;transition:none}.gauge:not(.read) .tag{display:none}
+.gauge text{font-family:var(--font)}.gauge{opacity:0;transition:opacity .3s}.gauge.here{opacity:1}
+.now,.old{stroke-linecap:round;stroke-linejoin:round}
+.now{opacity:0;transition:opacity .9s ease-out;fill:none;stroke:var(--now);stroke-width:2;filter:drop-shadow(0 0 var(--shine) var(--now))}
+.old{opacity:1;transition:opacity .9s ease-out;fill:none;stroke:color-mix(in srgb,var(--faint) 65%,var(--soft));stroke-width:1.3;stroke-dasharray:4 4}
+.live .gauge.here .now{opacity:1;transition:opacity .15s}.live .gauge.here .old{opacity:0;transition:opacity .15s}
+.now .arc{stroke-width:7}.now .needle{fill:var(--now)}.now text{fill:var(--now);stroke:none}
+.needle{transition:transform .12s linear}.gauge:not(.read) .needle,.gauge:not(.read) .reading{display:none}
+.note{font-size:20px;font-weight:650}.octave{font-size:13px}.reading{font-size:12px;font-weight:700}
+.old .reading{fill:var(--soft);stroke:none;font-weight:500;transition:opacity .4s .6s}.live .old .reading{opacity:0;transition:none}.pill{fill:color-mix(in srgb,var(--now) 22%,var(--back));stroke-width:1.5}
+.waves{stroke-width:1.6;animation:ring 1s ease-in-out infinite alternate}@keyframes ring{from{opacity:.25}to{opacity:.9}}
+@media (prefers-reduced-motion:reduce){.waves{animation:none}.needle{transition:none}}
+.reading.long{font-size:10.5px}.reading.longer{font-size:10px}
+
+/* A phone on its side: the drawing fills the height on the left, and everything else sits beside it. */
+@media (orientation:landscape) and (max-height:600px){
+.headstock{display:grid;flex:1 1 0;min-height:0;width:100%;max-width:52em;container-type:size;grid-template-columns:auto minmax(0,26em);grid-template-rows:1fr repeat(6,auto) 1fr;column-gap:32px;justify-content:center;justify-items:center;align-items:center}
+.headstock>#picture{grid-area:1/1/-1;width:calc(100cqh * 360 / 560);height:100cqh;min-height:0;max-width:none;margin:0}
+.headstock>#instrument{grid-area:2/2}.headstock>#advice{grid-area:3/2;margin-top:0}.headstock>#caption{grid-area:4/2}.headstock>#strung{grid-area:5/2}.headstock>#again{grid-area:6/2}.headstock>#start{grid-area:7/2}
+.headstock>#again:not([hidden])+#start{margin-top:10px}
+}
+/* The string being tuned sounds where the other tuning has it: a notice, and no reading (docs/low-g-plan.md, "Manual only"). */
+#strung{margin:6px 0;text-align:center;text-wrap:balance}
+/* With nothing to say it stays in the page, out of the way, so its words are announced when they come. */
+#strung:empty{position:absolute;margin:0}
+`;
 
 // src/tuner/views/headstock-view.ts
 var GAUGE = { pivot: 74, y: 452, radius: 80, spread: 60 };
@@ -922,7 +1242,7 @@ var HeadstockView = class {
     this.caption = place2.querySelector("#caption");
     this.advice = place2.querySelector("#advice");
     root.prepend(this.controls.menu);
-    root.append(this.controls.again, this.controls.start);
+    root.append(this.controls.strung, this.controls.again, this.controls.start);
     chooseByTouch(svg, actions);
   }
   show(s) {
@@ -988,6 +1308,7 @@ var HeadstockView = class {
       const words = readingText(p);
       if (liveText.textContent !== words) liveText.textContent = words;
       liveText.classList.toggle("long", words.length > 16);
+      liveText.classList.toggle("longer", words.length > 18);
       const old = `[${p.look === "inTune" ? "in tune" : cents}] ${agoText(secondsAgo)}`;
       if (oldText.textContent !== old) oldText.textContent = old;
     }
@@ -1140,6 +1461,12 @@ header .frame:has(>#instrument[hidden]){display:none}
 .neon .stage{grid-area:1/1/-1;align-self:stretch;min-height:0;margin-top:12px}
 .neon footer{grid-area:3/2;position:relative;bottom:auto;width:100%;margin-top:16px}
 }
+/* The string being tuned sounds where the other tuning has it: a notice, and no reading (docs/low-g-plan.md, "Manual only"). */
+#strung{margin:6px 0;text-align:center;text-wrap:balance}
+/* With nothing to say it stays in the page, out of the way, so its words are announced when they come. */
+#strung:empty{position:absolute;margin:0}
+/* With the notice, the footer stacks: the caption, then the notice. */
+.neon footer:has(#strung:not(:empty)){flex-direction:column;gap:6px;padding:10px 18px}
 `;
 
 // src/tuner/views/neon-view.ts
@@ -1166,6 +1493,7 @@ var NeonView = class {
     this.root = this.find(".neon");
     this.svg = place2.querySelector("svg");
     this.find("header .frame").append(this.controls.menu);
+    this.find(".buttons").before(this.controls.strung);
     this.find(".buttons").append(this.controls.start, this.controls.again);
     chooseByTouch(this.svg, actions);
   }
@@ -1304,7 +1632,119 @@ function gauge(side) {
 }
 
 // src/tuner/views/terminal.css
-var terminal_default = "/* When this view is the whole page (directly in its main), the page behind becomes the screen.\n   Anywhere else, such as inside another app's page, the screen is this view's own box. */\n:root:has(body>main>.terminal){background:var(--shadow)}\nbody:has(>main>.terminal){padding:14px 14px 12px;position:relative;z-index:0}\nbody:has(>main>.terminal)>.quiet{font-size:11px;margin:6px 0 0}\n:not(main)>.terminal{position:relative;z-index:0;padding:14px 14px 12px}\n.terminal::before{content:'';position:absolute;inset:0;z-index:-1;background:var(--texture),var(--back);clip-path:url(#tube)}\n.glass{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.glass>path{fill:none;stroke:color-mix(in srgb,var(--edge) 30%,var(--back));stroke-width:1.5;vector-effect:non-scaling-stroke}\n.terminal{flex:1;width:100%;max-width:38em;display:flex;flex-direction:column;color:var(--ink);font-family:var(--font);line-height:1.25}\n.terminal p{margin:0}\n\n.terminal header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;font-size:11px;color:var(--soft);white-space:nowrap}\n.terminal header>:first-child{padding-left:4px}.terminal header>:last-child{padding-right:4px;text-align:right}\n/* A box with a small gap near each corner. */\n.notched{position:relative;border:2px solid var(--frame,var(--line));border-radius:var(--round);background:color-mix(in srgb,var(--frame,var(--line)) 20%,var(--back))}\n.notched::before{content:'';position:absolute;inset:-2px;pointer-events:none;--gap:linear-gradient(var(--back),var(--back));background:var(--gap) 11px 0/4px 2px,var(--gap) right 11px top 0/4px 2px,var(--gap) 11px 100%/4px 2px,var(--gap) right 11px bottom 0/4px 2px;background-repeat:no-repeat}\n.menu{box-shadow:0 0 calc(var(--glow) * 1.5) color-mix(in srgb,var(--note) 18%,transparent)}\n.terminal #instrument{display:flex;height:38px;border:0;border-radius:calc(var(--round) - 2px);background:none;color:var(--ink);font:500 clamp(11.5px,5.56vw - 8.5px,17px) var(--font);align-items:center;gap:6px;padding:0 clamp(5px,5.6vw - 15px,12px);white-space:nowrap}\n/* Four corner marks. */\n.corners,.order:has(p:not(:empty)){--c:linear-gradient(var(--corner,var(--edge)),var(--corner,var(--edge)));--k:13px;background:var(--c) 0 0/var(--k) 1.5px,var(--c) 0 0/1.5px var(--k),var(--c) 100% 0/var(--k) 1.5px,var(--c) 100% 0/1.5px var(--k),var(--c) 0 100%/var(--k) 1.5px,var(--c) 0 100%/1.5px var(--k),var(--c) 100% 100%/var(--k) 1.5px,var(--c) 100% 100%/1.5px var(--k);background-repeat:no-repeat}\n.order{height:34px;margin:8px auto 6px;padding:0 14px;display:grid;place-content:center;text-align:center}.order:has(p:not(:empty)){--k:8px;--corner:var(--faint)}\n#advice{font-size:17px;transition:opacity .15s}#advice.long{font-size:12.5px}#advice.faded{opacity:.75;transition:opacity .9s}\n\n/* One unit of the drawing is --u. The neck is 56 of them each side of the middle, and the gauge gets what is left. */\n.stage{flex:1 1 0;min-height:300px;container-type:size;position:relative}\n#picture,.gauge{--u:min(100cqh / 548,(50cqw - 126px) / 57);position:absolute;bottom:0}\n#picture{left:calc(50% - 160 * var(--u));width:calc(320 * var(--u));height:calc(548 * var(--u));max-width:none;touch-action:manipulation;overflow:visible;clip-path:inset(-30px -60px 0)}\n\n/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */\n@property --now{syntax:'<color>';inherits:true;initial-value:transparent}\n@property --hot{syntax:'<color>';inherits:true;initial-value:transparent}\n@property --shine{syntax:'<length>';inherits:true;initial-value:0px}\n#picture,.gauge{--idle:color-mix(in srgb,var(--note),var(--soft));--pale:color-mix(in srgb,var(--ask) 55%,var(--bright));--now:var(--idle);--hot:var(--idle);--shine:0px;transition:--now .9s ease-out,--hot .9s ease-out,--shine .9s ease-out}\n#picture.live,.gauge.live,#picture.checkPeg,.gauge.checkPeg{--now:var(--note);--hot:var(--core);--shine:var(--glow);transition:--now .12s,--hot .12s,--shine .12s}\n#picture.live.sharp,.gauge.live.sharp{--now:var(--sharp);--hot:color-mix(in srgb,var(--pale) 70%,var(--sharp))}#picture.live.inTune,.gauge.live.inTune,#picture.live.inTune .done.chosen{--now:var(--good);--hot:color-mix(in srgb,var(--bright) 66%,var(--good))}#picture.checkPeg,.gauge.checkPeg{--now:var(--ask);--hot:var(--pale)}\n\n#picture :is(path,rect,circle){fill:none;stroke-linecap:round;stroke-linejoin:round}\n#picture .rim{stroke:color-mix(in srgb,var(--line) 75%,var(--back));stroke-width:13}#picture .rim.cover{stroke:var(--back);stroke-width:10.4}#picture .outline{stroke:var(--line);stroke-width:2.4;filter:drop-shadow(0 0 calc(var(--glow) * .375) color-mix(in srgb,var(--note) 25%,transparent))}#picture rect.outline{fill:var(--back)}\n.fret{stroke:var(--line);stroke-width:2;opacity:.85}#picture .dot,#picture .arrow{fill:var(--edge)}.guide{stroke:var(--edge);stroke-width:1.1}\n.ruler{transition:opacity .3s}.gauge-left .ruler.left,.gauge-right .ruler.right{opacity:0}\n.post{stroke:var(--line);stroke-width:1.3}.post .inner{stroke-width:2}\n#picture .string{stroke:var(--faint);stroke-width:1.5}#picture .touch{stroke:transparent;stroke-width:13;stroke-linecap:butt;cursor:pointer}\n#picture .string.chosen{stroke:var(--now);stroke-width:2.8;transition:stroke-width .9s}#picture.live .string.chosen{stroke-width:5;transition:stroke-width .12s}\n#picture .core{stroke:var(--hot);stroke-width:2;opacity:0;transition:opacity .9s}#picture.live .core.chosen{opacity:1;transition:opacity .12s}\n.string.chosen,.post.chosen,.peg.chosen{filter:drop-shadow(0 0 calc(var(--shine) / 3) var(--now)) drop-shadow(0 0 var(--shine) var(--now))}\n/* Softer round the peg, so the ring stays a line and the knob stays readable. */\n.peg.chosen{filter:drop-shadow(0 0 calc(var(--shine) * .6) color-mix(in srgb,var(--now) 55%,transparent))}\n.post.chosen{stroke:var(--now)}#picture .post.chosen .inner{fill:var(--hot)}\n\n.peg{cursor:pointer;outline:none}.peg text{font:600 17px var(--font);fill:var(--soft)}\n#picture .knob{fill:var(--back);stroke:var(--line);stroke-width:2.2}#picture .shaft{stroke:var(--line);stroke-width:2}\n#picture .ring{fill:transparent;stroke:transparent;stroke-width:2.2}#picture .tick{display:none;stroke:var(--goodInk);stroke-width:2}\n#picture .peg.chosen .knob,#picture .peg.chosen .shaft{stroke:var(--now)}#picture .peg.chosen .knob{fill:color-mix(in srgb,var(--now) 20%,var(--back))}.peg.chosen text{fill:var(--hot)}\n/* The string being tuned is ringed: thinly while it's quiet, brightly while it sounds, twice when in tune. */\n#picture .peg.chosen .ring:not(.second){stroke:var(--now);stroke-width:1.1;transition:stroke-width .9s}\n#picture:is(.live,.checkPeg) .peg.chosen .ring:not(.second){stroke-width:2.6;transition:stroke-width .12s}\n#picture.live.inTune .peg.chosen .ring.second{stroke:var(--now);stroke-width:1.5}#picture.checkPeg .peg.chosen .ring.second{stroke:var(--now);stroke-width:2;stroke-dasharray:2 7}\n/* Finished: filled green, with a tick in the post. */\n#picture .done:not(.chosen),#picture:not(.live,.checkPeg) .done.chosen{--now:var(--good);--hot:var(--good)}\n.post.done{stroke:color-mix(in srgb,var(--good) 80%,var(--back))}#picture .post.done .inner{fill:var(--now);stroke:var(--now)}\n#picture .peg.done .knob{fill:var(--now);stroke:var(--now)}#picture .peg.done .shaft{stroke:var(--now)}#picture .peg.done text{fill:var(--goodInk)}#picture .peg.done .tick{display:inline}\n.peg.done{filter:drop-shadow(0 0 calc(var(--glow) * .75) color-mix(in srgb,var(--good) 50%,transparent))}\n#picture .peg.suspected .ring:not(.second){stroke:var(--pale);stroke-dasharray:5 5}#picture .string.suspected{stroke:var(--pale);stroke-width:2.6;stroke-dasharray:7 6}\n#picture .peg:focus-visible .ring:not(.second){stroke:var(--bright);stroke-width:4}\n\n.gauge{--frame:var(--now);--half:calc(50% + 57 * var(--u) + 6px);height:calc(284 * var(--u));max-width:210px;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;white-space:nowrap;color:var(--now)}\n.gauge-right.gauge{left:var(--half);right:0;margin-right:auto}.gauge-left.gauge{right:var(--half);left:0;margin-left:auto}\n.name{display:flex;align-items:center;gap:2px;height:28px;filter:drop-shadow(0 0 var(--shine) var(--now))}\n.note{font-size:23px;font-weight:600;line-height:1;color:var(--ink);padding:0 5px!important}.live .note{color:var(--hot)}\n/* Sound waves either side of the note. */\n.name i{width:5px;height:12px;border:solid var(--now);border-width:0 0 0 2px;border-radius:50%;opacity:0;transition:opacity .9s}.name .note~i{border-width:0 2px 0 0}\n.name i:nth-child(1),.name i:nth-child(7){height:26px}.name i:nth-child(2),.name i:nth-child(6){height:19px}\n.live .name i{transition:opacity .12s;opacity:.95}.live .name i:nth-child(1),.live .name i:nth-child(7){opacity:.45}.live .name i:nth-child(2),.live .name i:nth-child(6){opacity:.7}\n.status{font-size:12px;font-weight:600;padding:2px 5px;border-radius:calc(var(--round) - 1px);border-width:1.5px;color:var(--hot);box-shadow:0 0 var(--shine) color-mix(in srgb,var(--now) 50%,transparent)}.status.long{font-size:11px;padding:2px 3px}\n.gauge:not(.live,.checkPeg) .status{background:none;border-style:dashed;color:var(--soft)}.gauge:not(.live,.checkPeg) .status::before{display:none}\n.when{font-size:11px;height:14px;color:var(--soft)}\n.dial{flex:1 1 0;min-height:0;aspect-ratio:2/3;position:relative;font-size:11px;color:var(--soft)}\n.dial svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--now);stroke-linecap:round;filter:drop-shadow(0 0 var(--shine) var(--now))}.gauge-left .dial svg{transform:scaleX(-1)}\n.arc{stroke-width:1.5;opacity:.7;transition:stroke-width .9s,opacity .9s}.live .arc{stroke-width:7;opacity:1;transition:stroke-width .12s,opacity .12s}\n.minor{stroke:var(--line);stroke-width:1.4}.major{stroke-width:2.4}.live .major{stroke:var(--hot)}\n.needle{transition:transform .12s linear}.needle :is(path,circle){fill:var(--back);stroke-width:1.6;transition:fill .9s}.live .needle :is(path,circle){fill:var(--hot);transition:fill .12s}.gauge:not(.read) .needle{display:none}\n.dial span{position:absolute}.dial .top{top:-2px}.dial .bottom{bottom:-2px}.gauge-right .dial span{right:52%}.gauge-left .dial span{left:52%}\n.dial .ask{display:none;top:50%;transform:translateY(-50%);font-size:44px;font-weight:600;color:var(--hot);text-shadow:0 0 var(--shine) var(--now)}.checkPeg .dial .ask{display:block}\n.numbers{font-size:11px;color:var(--soft);white-space:pre;text-align:left}\n\n/* A faint curve divides off the bottom of the screen. */\n.terminal footer{position:relative;padding:9px 8px 0;text-align:center}\n.terminal footer::before{content:'';position:absolute;inset:0 -8px auto;height:6px;border-top:1.5px solid var(--line);border-radius:50%/100% 100% 0 0;opacity:.8}\n.terminal #caption{min-height:42px;max-width:none;margin:0 0 6px;display:grid;place-content:center;font-size:16px;font-weight:500;line-height:1.3}.terminal #caption.long{font-size:12.5px}\n.buttons{display:flex;justify-content:center;gap:22px;height:38px}\n/* In a check the menu is hidden, and its box keeps its place in the header. Its only button is Try again, when that can help. */\n.menu:has(>[hidden]){visibility:hidden}.buttons:not(:has(button:not([hidden]))){display:none}\n.terminal button{font:500 15px var(--font);color:var(--ink);background:var(--back);border:1.5px solid var(--line);padding:0 1.2em}\n.terminal #start{position:relative;padding:0 1.5em;font-weight:600;color:var(--noteInk);background:var(--accent);border-color:var(--accent);box-shadow:0 0 calc(var(--glow) * 1.75) color-mix(in srgb,var(--note) 40%,transparent)}\n.terminal #start::before,.terminal #start::after{content:'';position:absolute;top:-5px;bottom:-5px;width:8px;border:2px solid var(--accent)}.terminal #start::before{left:-7px;border-right:0}.terminal #start::after{right:-7px;border-left:0}\n@supports (appearance:base-select){.terminal #instrument::picker(select){background:var(--back);border:2px solid var(--line);border-radius:var(--round);font-family:var(--font)}\n.terminal #instrument option{border-color:var(--edge);color:var(--ink);font-size:15px}.terminal #instrument option::checkmark{color:var(--good)}}\n@media (prefers-reduced-motion:reduce){.needle,.ruler{transition:none}}\n\n/* A phone on its side: the drawing and gauge fill the height on the left, and the words and buttons sit beside them. */\n@media (orientation:landscape) and (max-height:600px){\n.terminal{min-height:0;max-width:62em;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);column-gap:14px}\n.terminal header{grid-area:1/2}.order{grid-area:2/2}.stage{grid-area:1/1/4;min-height:0}\n/* A short screen would squash the dial, so the gauge keeps a height that its words and dial fit in. */\n.gauge{height:max(calc(284 * var(--u)),min(176px,100%))}.terminal footer{grid-area:3/2;align-self:end}\n/* On the tuner page, room under the buttons for the note about sound. */\nbody:has(>main>.terminal) .terminal footer{margin-bottom:30px}\n}\n";
+var terminal_default = `/* When this view is the whole page (directly in its main), the page behind becomes the screen.
+   Anywhere else, such as inside another app's page, the screen is this view's own box. */
+:root:has(body>main>.terminal){background:var(--shadow)}
+body:has(>main>.terminal){padding:14px 14px 12px;position:relative;z-index:0}
+body:has(>main>.terminal)>.quiet{font-size:11px;margin:6px 0 0}
+:not(main)>.terminal{position:relative;z-index:0;padding:14px 14px 12px}
+.terminal::before{content:'';position:absolute;inset:0;z-index:-1;background:var(--texture),var(--back);clip-path:url(#tube)}
+.glass{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.glass>path{fill:none;stroke:color-mix(in srgb,var(--edge) 30%,var(--back));stroke-width:1.5;vector-effect:non-scaling-stroke}
+.terminal{flex:1;width:100%;max-width:38em;display:flex;flex-direction:column;color:var(--ink);font-family:var(--font);line-height:1.25}
+.terminal p{margin:0}
+
+.terminal header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;font-size:11px;color:var(--soft);white-space:nowrap}
+.terminal header>:first-child{padding-left:4px}.terminal header>:last-child{padding-right:4px;text-align:right}
+/* A box with a small gap near each corner. */
+.notched{position:relative;border:2px solid var(--frame,var(--line));border-radius:var(--round);background:color-mix(in srgb,var(--frame,var(--line)) 20%,var(--back))}
+.notched::before{content:'';position:absolute;inset:-2px;pointer-events:none;--gap:linear-gradient(var(--back),var(--back));background:var(--gap) 11px 0/4px 2px,var(--gap) right 11px top 0/4px 2px,var(--gap) 11px 100%/4px 2px,var(--gap) right 11px bottom 0/4px 2px;background-repeat:no-repeat}
+.menu{box-shadow:0 0 calc(var(--glow) * 1.5) color-mix(in srgb,var(--note) 18%,transparent)}
+.terminal #instrument{display:flex;height:38px;border:0;border-radius:calc(var(--round) - 2px);background:none;color:var(--ink);font:500 clamp(11.5px,5.56vw - 8.5px,17px) var(--font);align-items:center;gap:6px;padding:0 clamp(5px,5.6vw - 15px,12px);white-space:nowrap}
+/* Four corner marks. */
+.corners,.order:has(p:not(:empty)){--c:linear-gradient(var(--corner,var(--edge)),var(--corner,var(--edge)));--k:13px;background:var(--c) 0 0/var(--k) 1.5px,var(--c) 0 0/1.5px var(--k),var(--c) 100% 0/var(--k) 1.5px,var(--c) 100% 0/1.5px var(--k),var(--c) 0 100%/var(--k) 1.5px,var(--c) 0 100%/1.5px var(--k),var(--c) 100% 100%/var(--k) 1.5px,var(--c) 100% 100%/1.5px var(--k);background-repeat:no-repeat}
+.order{height:34px;margin:8px auto 6px;padding:0 14px;display:grid;place-content:center;text-align:center}.order:has(p:not(:empty)){--k:8px;--corner:var(--faint)}
+#advice{font-size:17px;transition:opacity .15s}#advice.long{font-size:12.5px}#advice.faded{opacity:.75;transition:opacity .9s}
+
+/* One unit of the drawing is --u. The neck is 56 of them each side of the middle, and the gauge gets what is left. */
+.stage{flex:1 1 0;min-height:300px;container-type:size;position:relative}
+#picture,.gauge{--u:min(100cqh / 548,(50cqw - 126px) / 57);position:absolute;bottom:0}
+#picture{left:calc(50% - 160 * var(--u));width:calc(320 * var(--u));height:calc(548 * var(--u));max-width:none;touch-action:manipulation;overflow:visible;clip-path:inset(-30px -60px 0)}
+
+/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */
+@property --now{syntax:'<color>';inherits:true;initial-value:transparent}
+@property --hot{syntax:'<color>';inherits:true;initial-value:transparent}
+@property --shine{syntax:'<length>';inherits:true;initial-value:0px}
+#picture,.gauge{--idle:color-mix(in srgb,var(--note),var(--soft));--pale:color-mix(in srgb,var(--ask) 55%,var(--bright));--now:var(--idle);--hot:var(--idle);--shine:0px;transition:--now .9s ease-out,--hot .9s ease-out,--shine .9s ease-out}
+#picture.live,.gauge.live,#picture.checkPeg,.gauge.checkPeg{--now:var(--note);--hot:var(--core);--shine:var(--glow);transition:--now .12s,--hot .12s,--shine .12s}
+#picture.live.sharp,.gauge.live.sharp{--now:var(--sharp);--hot:color-mix(in srgb,var(--pale) 70%,var(--sharp))}#picture.live.inTune,.gauge.live.inTune,#picture.live.inTune .done.chosen{--now:var(--good);--hot:color-mix(in srgb,var(--bright) 66%,var(--good))}#picture.checkPeg,.gauge.checkPeg{--now:var(--ask);--hot:var(--pale)}
+
+#picture :is(path,rect,circle){fill:none;stroke-linecap:round;stroke-linejoin:round}
+#picture .rim{stroke:color-mix(in srgb,var(--line) 75%,var(--back));stroke-width:13}#picture .rim.cover{stroke:var(--back);stroke-width:10.4}#picture .outline{stroke:var(--line);stroke-width:2.4;filter:drop-shadow(0 0 calc(var(--glow) * .375) color-mix(in srgb,var(--note) 25%,transparent))}#picture rect.outline{fill:var(--back)}
+.fret{stroke:var(--line);stroke-width:2;opacity:.85}#picture .dot,#picture .arrow{fill:var(--edge)}.guide{stroke:var(--edge);stroke-width:1.1}
+.ruler{transition:opacity .3s}.gauge-left .ruler.left,.gauge-right .ruler.right{opacity:0}
+.post{stroke:var(--line);stroke-width:1.3}.post .inner{stroke-width:2}
+#picture .string{stroke:var(--faint);stroke-width:1.5}#picture .touch{stroke:transparent;stroke-width:13;stroke-linecap:butt;cursor:pointer}
+#picture .string.chosen{stroke:var(--now);stroke-width:2.8;transition:stroke-width .9s}#picture.live .string.chosen{stroke-width:5;transition:stroke-width .12s}
+#picture .core{stroke:var(--hot);stroke-width:2;opacity:0;transition:opacity .9s}#picture.live .core.chosen{opacity:1;transition:opacity .12s}
+.string.chosen,.post.chosen,.peg.chosen{filter:drop-shadow(0 0 calc(var(--shine) / 3) var(--now)) drop-shadow(0 0 var(--shine) var(--now))}
+/* Softer round the peg, so the ring stays a line and the knob stays readable. */
+.peg.chosen{filter:drop-shadow(0 0 calc(var(--shine) * .6) color-mix(in srgb,var(--now) 55%,transparent))}
+.post.chosen{stroke:var(--now)}#picture .post.chosen .inner{fill:var(--hot)}
+
+.peg{cursor:pointer;outline:none}.peg text{font:600 17px var(--font);fill:var(--soft)}
+#picture .knob{fill:var(--back);stroke:var(--line);stroke-width:2.2}#picture .shaft{stroke:var(--line);stroke-width:2}
+#picture .ring{fill:transparent;stroke:transparent;stroke-width:2.2}#picture .tick{display:none;stroke:var(--goodInk);stroke-width:2}
+#picture .peg.chosen .knob,#picture .peg.chosen .shaft{stroke:var(--now)}#picture .peg.chosen .knob{fill:color-mix(in srgb,var(--now) 20%,var(--back))}.peg.chosen text{fill:var(--hot)}
+/* The string being tuned is ringed: thinly while it's quiet, brightly while it sounds, twice when in tune. */
+#picture .peg.chosen .ring:not(.second){stroke:var(--now);stroke-width:1.1;transition:stroke-width .9s}
+#picture:is(.live,.checkPeg) .peg.chosen .ring:not(.second){stroke-width:2.6;transition:stroke-width .12s}
+#picture.live.inTune .peg.chosen .ring.second{stroke:var(--now);stroke-width:1.5}#picture.checkPeg .peg.chosen .ring.second{stroke:var(--now);stroke-width:2;stroke-dasharray:2 7}
+/* Finished: filled green, with a tick in the post. */
+#picture .done:not(.chosen),#picture:not(.live,.checkPeg) .done.chosen{--now:var(--good);--hot:var(--good)}
+.post.done{stroke:color-mix(in srgb,var(--good) 80%,var(--back))}#picture .post.done .inner{fill:var(--now);stroke:var(--now)}
+#picture .peg.done .knob{fill:var(--now);stroke:var(--now)}#picture .peg.done .shaft{stroke:var(--now)}#picture .peg.done text{fill:var(--goodInk)}#picture .peg.done .tick{display:inline}
+.peg.done{filter:drop-shadow(0 0 calc(var(--glow) * .75) color-mix(in srgb,var(--good) 50%,transparent))}
+#picture .peg.suspected .ring:not(.second){stroke:var(--pale);stroke-dasharray:5 5}#picture .string.suspected{stroke:var(--pale);stroke-width:2.6;stroke-dasharray:7 6}
+#picture .peg:focus-visible .ring:not(.second){stroke:var(--bright);stroke-width:4}
+
+.gauge{--frame:var(--now);--half:calc(50% + 57 * var(--u) + 6px);height:calc(284 * var(--u));max-width:210px;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;white-space:nowrap;color:var(--now)}
+.gauge-right.gauge{left:var(--half);right:0;margin-right:auto}.gauge-left.gauge{right:var(--half);left:0;margin-left:auto}
+.name{display:flex;align-items:center;gap:2px;height:28px;filter:drop-shadow(0 0 var(--shine) var(--now))}
+.note{font-size:23px;font-weight:600;line-height:1;color:var(--ink);padding:0 5px!important}.live .note{color:var(--hot)}
+/* Sound waves either side of the note. */
+.name i{width:5px;height:12px;border:solid var(--now);border-width:0 0 0 2px;border-radius:50%;opacity:0;transition:opacity .9s}.name .note~i{border-width:0 2px 0 0}
+.name i:nth-child(1),.name i:nth-child(7){height:26px}.name i:nth-child(2),.name i:nth-child(6){height:19px}
+.live .name i{transition:opacity .12s;opacity:.95}.live .name i:nth-child(1),.live .name i:nth-child(7){opacity:.45}.live .name i:nth-child(2),.live .name i:nth-child(6){opacity:.7}
+.status{font-size:12px;font-weight:600;padding:2px 5px;border-radius:calc(var(--round) - 1px);border-width:1.5px;color:var(--hot);box-shadow:0 0 var(--shine) color-mix(in srgb,var(--now) 50%,transparent)}.status.long{font-size:11px;padding:2px 3px}
+.gauge:not(.live,.checkPeg) .status{background:none;border-style:dashed;color:var(--soft)}.gauge:not(.live,.checkPeg) .status::before{display:none}
+.when{font-size:11px;height:14px;color:var(--soft)}
+.dial{flex:1 1 0;min-height:0;aspect-ratio:2/3;position:relative;font-size:11px;color:var(--soft)}
+.dial svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--now);stroke-linecap:round;filter:drop-shadow(0 0 var(--shine) var(--now))}.gauge-left .dial svg{transform:scaleX(-1)}
+.arc{stroke-width:1.5;opacity:.7;transition:stroke-width .9s,opacity .9s}.live .arc{stroke-width:7;opacity:1;transition:stroke-width .12s,opacity .12s}
+.minor{stroke:var(--line);stroke-width:1.4}.major{stroke-width:2.4}.live .major{stroke:var(--hot)}
+.needle{transition:transform .12s linear}.needle :is(path,circle){fill:var(--back);stroke-width:1.6;transition:fill .9s}.live .needle :is(path,circle){fill:var(--hot);transition:fill .12s}.gauge:not(.read) .needle{display:none}
+.dial span{position:absolute}.dial .top{top:-2px}.dial .bottom{bottom:-2px}.gauge-right .dial span{right:52%}.gauge-left .dial span{left:52%}
+.dial .ask{display:none;top:50%;transform:translateY(-50%);font-size:44px;font-weight:600;color:var(--hot);text-shadow:0 0 var(--shine) var(--now)}.checkPeg .dial .ask{display:block}
+.numbers{font-size:11px;color:var(--soft);white-space:pre;text-align:left}
+
+/* A faint curve divides off the bottom of the screen. */
+.terminal footer{position:relative;padding:9px 8px 0;text-align:center}
+.terminal footer::before{content:'';position:absolute;inset:0 -8px auto;height:6px;border-top:1.5px solid var(--line);border-radius:50%/100% 100% 0 0;opacity:.8}
+.terminal #caption{min-height:42px;max-width:none;margin:0 0 6px;display:grid;place-content:center;font-size:16px;font-weight:500;line-height:1.3}.terminal #caption.long{font-size:12.5px}
+.buttons{display:flex;justify-content:center;gap:22px;height:38px}
+/* In a check the menu is hidden, and its box keeps its place in the header. Its only button is Try again, when that can help. */
+.menu:has(>[hidden]){visibility:hidden}.buttons:not(:has(button:not([hidden]))){display:none}
+.terminal button{font:500 15px var(--font);color:var(--ink);background:var(--back);border:1.5px solid var(--line);padding:0 1.2em}
+.terminal #start{position:relative;padding:0 1.5em;font-weight:600;color:var(--noteInk);background:var(--accent);border-color:var(--accent);box-shadow:0 0 calc(var(--glow) * 1.75) color-mix(in srgb,var(--note) 40%,transparent)}
+.terminal #start::before,.terminal #start::after{content:'';position:absolute;top:-5px;bottom:-5px;width:8px;border:2px solid var(--accent)}.terminal #start::before{left:-7px;border-right:0}.terminal #start::after{right:-7px;border-left:0}
+@supports (appearance:base-select){.terminal #instrument::picker(select){background:var(--back);border:2px solid var(--line);border-radius:var(--round);font-family:var(--font)}
+.terminal #instrument option{border-color:var(--edge);color:var(--ink);font-size:15px}.terminal #instrument option::checkmark{color:var(--good)}}
+@media (prefers-reduced-motion:reduce){.needle,.ruler{transition:none}}
+
+/* A phone on its side: the drawing and gauge fill the height on the left, and the words and buttons sit beside them. */
+@media (orientation:landscape) and (max-height:600px){
+.terminal{min-height:0;max-width:62em;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);column-gap:14px}
+.terminal header{grid-area:1/2}.order{grid-area:2/2}.stage{grid-area:1/1/4;min-height:0}
+/* A short screen would squash the dial, so the gauge keeps a height that its words and dial fit in. */
+.gauge{height:max(calc(284 * var(--u)),min(176px,100%))}.terminal footer{grid-area:3/2;align-self:end}
+/* On the tuner page, room under the buttons for the note about sound. */
+body:has(>main>.terminal) .terminal footer{margin-bottom:30px}
+}
+/* The string being tuned sounds where the other tuning has it: a notice, and no reading (docs/low-g-plan.md, "Manual only"). */
+#strung{margin:6px 0;text-align:center;text-wrap:balance}
+/* With nothing to say it stays in the page, out of the way, so its words are announced when they come. */
+#strung:empty{position:absolute;margin:0}
+`;
 
 // src/tuner/views/terminal-view.ts
 var CROP3 = { x: 20, y: 0, width: 320, height: 548 };
@@ -1342,6 +1782,7 @@ var TerminalView = class {
     this.svg = place2.querySelector("svg");
     this.gauge = this.find('[aria-label="Pitch"]');
     this.find(".menu").append(this.controls.menu);
+    this.find(".buttons").before(this.controls.strung);
     this.find(".buttons").append(this.controls.start, this.controls.again);
     chooseByTouch(this.svg, actions);
   }
@@ -1450,7 +1891,7 @@ var TextView = class {
     this.controls = new Controls(actions);
     this.caption.id = "caption";
     this.caption.setAttribute("role", "status");
-    place2.append(this.controls.menu, this.caption, this.controls.again, this.controls.start);
+    place2.append(this.controls.menu, this.caption, this.controls.strung, this.controls.again, this.controls.start);
   }
   show(s) {
     this.controls.show(s);
@@ -1499,6 +1940,7 @@ var saved = remembered("look") ?? "";
 var sheet = document.querySelector("#settings");
 var look = LOOKS[options.has("text") ? "text" : Object.hasOwn(LOOKS, saved) ? saved : "headstock"];
 var stage = null;
+var broken = options.has("debug") && options.has("broken");
 wear(look.theme);
 addSettings(document.querySelector("#gear"), sheet, Object.keys(LOOKS), Object.keys(LOOKS).find((name) => LOOKS[name] === look), (name) => {
   look = LOOKS[name];
@@ -1514,11 +1956,12 @@ var awake = new StayAwake(navigator.wakeLock);
 var diagnostics = new Diagnostics();
 var receivers = [];
 var latest;
+var { offerLowG, ...keeping } = kept({ read: (k) => localStorage.getItem(k), write: (k, v) => localStorage.setItem(k, v) });
 var controller = new Controller({
   core,
   instruments,
-  headName: remembered("head"),
-  remember: (head) => remember("head", head),
+  ...keeping,
+  lowGOffered: () => offerLowG,
   now: () => performance.now(),
   stayAwake: (heard) => awake.update(heard, performance.now()),
   recorder: diagnostics,
@@ -1530,13 +1973,20 @@ var controller = new Controller({
   }
 }, (s) => {
   latest = s;
-  for (const r of receivers) r(s);
+  for (const r of receivers) guard(r)(s);
 });
-var screen = stage = new Stage(place, controller);
+var screen = stage = new Stage(place, controller, { report, fallback: VIEWS.text });
 receivers.push((s) => screen.show(s));
+var tuningMenu = document.querySelector("#tuning");
+tuningMenu.onchange = () => controller.chooseTuning(tuningMenu.value);
+receivers.push((s) => {
+  if ([...tuningMenu.options].map((o) => o.value).join() !== s.tunings.join()) tuningMenu.replaceChildren(...s.tunings.map((t) => new Option(t)));
+  tuningMenu.closest("label").hidden = !offerLowG || !s.tunings.length;
+  tuningMenu.value = s.instrument.tuning?.name ?? "";
+});
 if (options.has("debug")) receivers.push(openDebug(controller, diagnostics));
-screen.use(VIEWS[look.view]);
-for (const r of receivers) r(latest);
+screen.use(broken ? brokenView : VIEWS[look.view]);
+for (const r of receivers) guard(r)(latest);
 document.addEventListener("visibilitychange", () => document.hidden ? controller.pageHidden() : controller.pageShown());
 function remember(what, value) {
   try {
