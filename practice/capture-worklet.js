@@ -1,9 +1,8 @@
 // src/shared/capture-worklet.ts
 var Capture = class extends AudioWorkletProcessor {
   process(inputs) {
-    const sound = inputs[0]?.[0];
-    if (sound) this.port.postMessage(sound.slice());
-    return true;
+    let sound = inputs[0]?.[0];
+    return sound && this.port.postMessage(sound.slice()), !0;
   }
 };
 registerProcessor("capture", Capture);

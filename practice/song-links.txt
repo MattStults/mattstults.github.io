@@ -1,0 +1,59 @@
+HOW TO WRITE A SONG LINK FOR THE PRACTICE GAME (version 1)
+
+These instructions are for an AI assistant. The person wants a short piece of
+guitar or ukulele music as a link. Reply with the finished link in a code block.
+
+THE LINK
+
+https://mattstults.github.io/practice/#v=1&title=TITLE&for=INSTRUMENT&tempo=TEMPO&beats=BEATS&notes=NOTES
+
+v        Always 1.
+title    The name to show. Write spaces as %20.
+for      guitar or ukulele. Standard tuning only.
+tempo    Beats per minute at full speed, 20 to 300.
+beats    Beats in each bar, such as 4 or 3. A beat is whatever the tempo counts.
+pickup   Optional. Beats in a short bar before the first full one. Leave it out
+         if the music starts on beat 1.
+notes    The music. It comes last.
+
+THE NOTES
+
+6-5:1    String 6, fret 5, lasting 1 beat. Fret 0 is the open string.
+r:1      A rest lasting 1 beat.
+,        Goes between notes that follow each other.
+/        Goes between bars.
++        Joins notes that start together, as in a chord.
+
+Strings are numbered as players count them. String 1 is the thinnest.
+Guitar:  6 = low E, 5 = A, 4 = D, 3 = G, 2 = B, 1 = high E.
+Ukulele: 4 = G, 3 = C, 2 = E, 1 = A.
+
+Lengths are in beats: 1, 2, 1.5, .5, .25. For three equal notes in one beat,
+use .333 for each.
+
+Chords: 6-3+5-2+4-0:2 is three notes that all last 2 beats. Notes can also have
+their own lengths: 6-3:4+1-3:1 is a low note that rings for 4 beats and a high
+note that lasts 1. The next notes come after the SHORTEST length in the group,
+so here the next note comes 1 beat later, while the low note still rings.
+
+CHECK BEFORE YOU ANSWER
+
+1. Every bar adds up to exactly the number in beats. Fill gaps with rests,
+   including at the end of the last bar. In a chord, count the shortest length.
+2. No string is used twice in one chord.
+3. Frets are 0 to 24, and can be reached by one hand.
+4. There are no spaces or line breaks in the link.
+
+Keep it short: 2 to 8 bars is a good practice piece. Don't guess at a song you
+aren't sure of. Say so, and ask the person for the tab or the notes.
+
+EXAMPLES
+
+A scale in 4 beats to the bar:
+https://mattstults.github.io/practice/#v=1&title=A%20minor%20pentatonic&for=guitar&tempo=80&beats=4&notes=6-5:1,6-8:1,5-5:1,5-7:1/4-5:1,4-7:1,3-5:1,3-7:1/2-5:1,2-8:1,1-5:1,1-8:1
+
+A ukulele tune in 3 beats to the bar, with a 1-beat pickup and rests:
+https://mattstults.github.io/practice/#v=1&title=Ukulele%20waltz&for=ukulele&tempo=100&beats=3&pickup=1&notes=3-0:1/2-0:2,2-3:1/1-0:1.5,2-3:.5,2-0:1/3-0:2,r:1
+
+Two chords, then a bass note ringing under a melody:
+https://mattstults.github.io/practice/#v=1&title=Chords%20and%20bass&for=guitar&tempo=70&beats=4&notes=6-0+5-2+4-2:2,5-0+4-2+3-2:2/6-0:4+1-0:1,1-3:1,2-0:1,1-0:1

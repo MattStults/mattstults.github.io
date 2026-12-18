@@ -17,6 +17,8 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--focus);outline
 #instrument::picker(select){background:var(--panel);border:1.5px solid var(--edge);border-radius:var(--round);margin-top:8px;padding:0}
 #instrument option{padding:.75em 1.1em;border-bottom:1px solid color-mix(in srgb,var(--edge),var(--panel));color:var(--ink)}#instrument option:last-child{border:0}#instrument option::checkmark{order:1;margin-left:auto;color:var(--focus)}}
 #app{display:contents}#app>.loading{margin:auto}
+/* A phone on its side: the view fills the screen exactly, and the note about sound sits in a corner. */
+@media (orientation:landscape) and (max-height:600px){body{height:100dvh;padding:6px max(12px,env(safe-area-inset-right)) 6px max(12px,env(safe-area-inset-left))}body>.quiet{position:fixed;right:max(8px,env(safe-area-inset-right));bottom:12px;margin:0}}
 #caption{min-height:2.8em;margin:8px 0;font-size:1.2em;font-weight:600;text-align:center;max-width:24em;text-wrap:balance}
 #practice{width:100%;max-width:26em;text-align:center}#practice input{width:100%}
 .quiet{color:var(--quiet);font-size:13px;max-width:100%;text-align:center}.quiet a{color:inherit}.quiet pre{white-space:pre-wrap;text-align:left;overflow-wrap:anywhere}
@@ -35,4 +37,4 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--focus);outline
 <dialog id="settings" aria-labelledby="settings-title"><form method="dialog"><h2 id="settings-title">Settings</h2>
 <fieldset><legend>Look</legend></fieldset><div><a href="licenses.txt">Licenses</a><button>Done</button></div></form></dialog>
 <details id="diagnostics" class="quiet" hidden><summary>Diagnostics</summary><button id="save">Save last 30 seconds of sound</button><pre id="raw"></pre><pre id="about"></pre></details>
-<script type="module" src="main-fad0cf254b.js"></script></body></html>
+<script type="module" src="main-f7dafcd1aa.js"></script></body></html>

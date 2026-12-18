@@ -1,0 +1,3407 @@
+// ../instruments/guitar.json
+var guitar_default = {
+  name: "Guitar",
+  strings: [
+    { name: "low E", hz: 82.4069 },
+    { name: "A", hz: 110 },
+    { name: "D", hz: 146.8324 },
+    { name: "G", hz: 195.9977 },
+    { name: "B", hz: 246.9417 },
+    { name: "high E", hz: 329.6276 }
+  ],
+  heads: [
+    { name: "Guitar (3+3)", formerly: ["Acoustic Guitar (3+3)"], body: "acoustic", shape: "open", left: [0, 1, 2], right: [5, 4, 3] },
+    { name: "Guitar (6-in-line)", formerly: ["Electric Guitar (6-in-line)"], body: "electric", shape: "inline", left: [0, 1, 2, 3, 4, 5], right: [] }
+  ]
+};
+
+// ../instruments/ukulele.json
+var ukulele_default = {
+  name: "Ukulele",
+  strings: [
+    { name: "G", hz: 391.9954 },
+    { name: "C", hz: 261.6256 },
+    { name: "E", hz: 329.6276 },
+    { name: "A", hz: 440 }
+  ],
+  heads: [
+    { name: "Ukulele (2+2)", body: "ukulele", shape: "crown", left: [0, 1], right: [3, 2] },
+    { name: "Ukulele (4-in-line)", body: "ukulele", shape: "inline", left: [0, 1, 2, 3], right: [] }
+  ]
+};
+
+// src/history/best.ts
+var beats = (a, b) => a.speed > 0 != b.speed > 0 ? a.speed > 0 : a.speed !== b.speed ? a.speed > b.speed : a.score > b.score;
+function best(plays, scorer) {
+  let found = null;
+  for (let { done, score, speed: speed2, scorer: by } of plays) {
+    if (by !== scorer || !done || score === null || score < 85) continue;
+    let it = { score, speed: speed2 };
+    (!found || beats(it, found)) && (found = it);
+  }
+  return found;
+}
+
+// src/history/days.ts
+var DAY = 864e5, FOLD_AFTER_DAYS = 180;
+function localDay(ms) {
+  let d = new Date(ms), two = (n2) => String(n2).padStart(2, "0");
+  return `${d.getFullYear()}-${two(d.getMonth() + 1)}-${two(d.getDate())}`;
+}
+var asPlay = (d) => d.best ? [{ done: !0, scorer: d.scorer, ...d.best }] : [];
+function bestOf(plays, days, song, scorer) {
+  return best([...plays.filter((p) => p.song === song), ...days.filter((d) => d.song === song).flatMap(asPlay)], scorer);
+}
+var key = (d) => `${d.day}|${d.song}|${d.version}|${d.scorer}`, order = (a, b) => a.day.localeCompare(b.day) || a.song.localeCompare(b.song) || a.version.localeCompare(b.version) || a.scorer - b.scorer;
+function daysOf(plays) {
+  return merged([], plays.map((p) => {
+    let finished = p.done && p.score !== null, score = p.score ?? 0;
+    return {
+      day: localDay(p.at),
+      song: p.song,
+      version: p.version,
+      scorer: p.scorer,
+      plays: 1,
+      finished: finished ? 1 : 0,
+      seconds: p.seconds,
+      waits: finished && p.speed <= 0 ? [score, 1] : [0, 0],
+      timed: finished && p.speed > 0 ? [score, 1] : [0, 0],
+      best: best([p], p.scorer)
+    };
+  }));
+}
+function merged(plays, days) {
+  let lines = /* @__PURE__ */ new Map();
+  for (let d of [...days, ...plays.length ? daysOf(plays) : []]) {
+    let was = lines.get(key(d));
+    lines.set(key(d), was ? {
+      ...was,
+      plays: was.plays + d.plays,
+      finished: was.finished + d.finished,
+      seconds: was.seconds + d.seconds,
+      waits: [was.waits[0] + d.waits[0], was.waits[1] + d.waits[1]],
+      timed: [was.timed[0] + d.timed[0], was.timed[1] + d.timed[1]],
+      best: best([...asPlay(was), ...asPlay(d)], was.scorer)
+    } : { ...d, waits: [...d.waits], timed: [...d.timed] });
+  }
+  return [...lines.values()].sort(order);
+}
+function fold(plays, days, now2, after = FOLD_AFTER_DAYS) {
+  return foldBefore(plays, days, localDay(now2 - after * DAY));
+}
+function foldBefore(plays, days, day) {
+  let old = plays.filter((p) => localDay(p.at) < day);
+  return old.length ? { plays: plays.filter((p) => localDay(p.at) >= day), days: merged(old, days) } : { plays, days };
+}
+
+// src/history/keep.ts
+var VERSION = 1, ROOM = 512 * 1024, int = (n2) => Number.isInteger(n2) && n2 >= 0, num = (n2) => typeof n2 == "number" && Number.isFinite(n2), str = (s) => typeof s == "string", tenth = (n2) => Math.round(n2 * 10) / 10, scoreOk = (s) => s === null || num(s) && s >= 0 && s <= 100;
+function valid(p) {
+  return str(p.id) && num(p.at) && str(p.song) && str(p.version) && num(p.tempo) && p.tempo > 0 && int(p.notes) && num(p.speed) && p.speed >= 0 && typeof p.chosen == "boolean" && typeof p.done == "boolean" && scoreOk(p.score) && p.done === (p.score !== null) && int(p.scorer) && num(p.seconds) && p.seconds >= 0 && [p.right, p.missed, p.unclear, p.wrong, p.skipped].every(int);
+}
+var playRow = (p) => [p.id, p.at, p.song, p.version, p.tempo, p.notes, p.speed, +p.chosen, +p.done, p.score, p.scorer, tenth(p.seconds), p.right, p.missed, p.unclear, p.wrong, p.skipped];
+function readPlay(row) {
+  if (!Array.isArray(row) || row.length !== 17) return null;
+  let [id, at, song, version, tempo, notes, speed2, chosen, done, score, scorer, seconds, right, missed, unclear, wrong, skipped] = row;
+  if (![chosen, done].every((b) => b === 0 || b === 1)) return null;
+  let p = { id, at, song, version, tempo, notes, speed: speed2, chosen: chosen === 1, done: done === 1, score, scorer, seconds, right, missed, unclear, wrong, skipped };
+  return valid(p) ? p : null;
+}
+var dayRow = (d) => [d.day, d.song, d.version, d.scorer, d.plays, d.finished, tenth(d.seconds), ...d.waits, ...d.timed, d.best?.score ?? null, d.best?.speed ?? null], text = (k) => JSON.stringify({ v: VERSION, plays: k.plays.map(playRow), days: k.days.map(dayRow) });
+function readDay(row) {
+  if (!Array.isArray(row) || row.length !== 13) return null;
+  let [day, song, version, scorer, plays, finished, seconds, ws, wc, ts, tc, score, speed2] = row;
+  return str(day) && /^\d{4}-\d\d-\d\d$/.test(day) && str(song) && str(version) && [scorer, plays, finished, wc, tc].every(int) && [seconds, ws, ts].every(num) && (score === null ? speed2 === null : scoreOk(score) && num(speed2)) ? { day, song, version, scorer, plays, finished, seconds, waits: [ws, wc], timed: [ts, tc], best: score === null || speed2 === null ? null : { score, speed: speed2 } } : null;
+}
+var Records = class {
+  /** False if what's stored can't be read, so it's left alone. */
+  readable = !0;
+  store;
+  clocks;
+  scorer;
+  kept;
+  /** Each play in this visit gets its id and start time once, so being told again replaces it. */
+  stamps = /* @__PURE__ */ new Map();
+  bests = /* @__PURE__ */ new Map();
+  constructor(store, clocks, { scorer }) {
+    this.store = store, this.clocks = clocks, this.scorer = scorer;
+    let stored = this.load();
+    this.kept = stored === "unreadable" || stored === "refused" ? { plays: [], days: [] } : stored, stored === "unreadable" && (this.readable = !1);
+  }
+  all() {
+    return { plays: [...this.kept.plays], days: [...this.kept.days] };
+  }
+  best(song) {
+    return this.bests.has(song) || this.bests.set(song, bestOf(this.kept.plays, this.kept.days, song, this.scorer)), this.bests.get(song);
+  }
+  /** Keeps a play, replacing what was kept of it before. False if it wasn't stored. */
+  round(news) {
+    let stamp = this.stamps.get(news.play);
+    if (!stamp) {
+      let at = Math.round(this.clocks.wall() - (this.clocks.game() - news.began) * 1e3);
+      stamp = { id: `${at}-${news.play}`, at };
+    }
+    let { song, version, tempo, notes, speed: speed2, chosen, done, score, scorer, seconds, right, missed, unclear, wrong, skipped } = news, play = { ...stamp, song, version, tempo, notes, speed: speed2, chosen, done, score, scorer, seconds, right, missed, unclear, wrong, skipped };
+    return valid(play) ? (this.stamps.set(news.play, stamp), this.change((k) => ({ plays: [...k.plays.filter((p) => p.id !== play.id), play], days: k.days }))) : !1;
+  }
+  /** Folds plays older than six months into days. Run at start-up. True if anything was folded and stored. */
+  tidy() {
+    let now2 = this.clocks.wall();
+    return this.change((k) => {
+      let f = fold(k.plays, k.days, now2);
+      return f.plays === k.plays ? null : f;
+    });
+  }
+  /** Keeps these plays only if there are no records at all. For the preview. */
+  seed(plays) {
+    return this.change((k) => k.plays.length || k.days.length ? null : { plays: plays.filter(valid), days: [] });
+  }
+  /** `make` gives the new records, or null for no change. True if a change was stored. */
+  change(make3) {
+    let stored = this.load();
+    if (stored === "unreadable" || stored === "refused") {
+      stored === "unreadable" && (this.readable = !1);
+      let next3 = make3(this.kept);
+      return next3 && this.use(next3), !1;
+    }
+    this.readable = !0;
+    let made = make3(stored);
+    if (!made)
+      return this.use(stored), !1;
+    let next2 = this.fit(made);
+    this.use(next2);
+    try {
+      return this.store.write(text(next2)), !0;
+    } catch {
+      return !1;
+    }
+  }
+  /** Folds the oldest whole days, oldest first, until the records fit in ROOM. Never today. */
+  fit(kept2) {
+    let size = text(kept2).length;
+    if (size <= ROOM) return kept2;
+    let today = localDay(this.clocks.wall()), byDay = /* @__PURE__ */ new Map();
+    for (let p of kept2.plays) {
+      let day = localDay(p.at);
+      day < today && byDay.set(day, byDay.get(day) ?? []).get(day).push(p);
+    }
+    let cost = (rows) => rows.reduce((n2, r) => n2 + JSON.stringify(r).length + 1, 0), upTo = null;
+    for (let [day, plays] of [...byDay].sort(([a], [b]) => a.localeCompare(b)))
+      if (size += cost(daysOf(plays).map(dayRow)) - cost(plays.map(playRow)), upTo = day, size <= ROOM) break;
+    return upTo === null ? kept2 : foldBefore(kept2.plays, kept2.days, `${upTo}~`);
+  }
+  use(kept2) {
+    this.kept = kept2, this.bests.clear();
+  }
+  load() {
+    let text2;
+    try {
+      text2 = this.store.read();
+    } catch {
+      return "refused";
+    }
+    if (text2 === null) return { plays: [], days: [] };
+    try {
+      let data = JSON.parse(text2);
+      if (!data || typeof data != "object") return "unreadable";
+      let { v, plays, days } = data;
+      return v !== VERSION || !Array.isArray(plays) || !Array.isArray(days) ? "unreadable" : { plays: plays.map(readPlay).filter((p) => p !== null), days: days.map(readDay).filter((d) => d !== null) };
+    } catch {
+      return "unreadable";
+    }
+  }
+};
+
+// src/practice/song-facts.ts
+function songFacts(song) {
+  let starts = /* @__PURE__ */ new Map();
+  for (let n2 of song.notes) starts.set(n2.start, (starts.get(n2.start) ?? /* @__PURE__ */ new Set()).add(`${n2.string}-${n2.fret}`));
+  let chords = new Set([...starts.values()].filter((g) => g.size > 1).map((g) => [...g].sort().join("+"))), frets = song.notes.length ? song.notes.map((n2) => n2.fret) : [0];
+  return { chords: chords.size, frets: { low: Math.min(...frets), high: Math.max(...frets) } };
+}
+
+// src/practice/song-identity.ts
+function songKey(song) {
+  let title = song.title.normalize("NFKC").replace(/\p{Cf}/gu, "").replace(/\s+/gu, " ").trim().toLowerCase();
+  return `${song.instrument.toLowerCase()}:${title}`;
+}
+var tidy = (n2) => Math.round(n2 * 1e3) / 1e3;
+function versionOf(song) {
+  let notes = [...song.notes].sort((a, b) => a.start - b.start || b.string - a.string).map((n2) => [tidy(n2.start), tidy(n2.length), n2.string, n2.fret]), form = JSON.stringify([tidy(song.tempo), tidy(song.beatsPerBar), tidy(song.pickup), notes]), hash = 2166136261;
+  for (let i = 0; i < form.length; i++) hash = Math.imul(hash ^ form.charCodeAt(i), 16777619) >>> 0;
+  return hash.toString(16).padStart(8, "0");
+}
+
+// src/practice/song-links.ts
+var pitchOf = (hz4) => Math.round((69 + 12 * Math.log2(hz4 / 440)) * 100) / 100, tidy2 = (n2) => Math.round(n2 * 1e3) / 1e3;
+function decode(text2) {
+  try {
+    return decodeURIComponent(text2);
+  } catch {
+    return text2;
+  }
+}
+function readSong(text2, instruments2, longest = 2e4) {
+  let problems = [], settings = /* @__PURE__ */ new Map();
+  for (let part of text2.replace(/^#/, "").slice(0, longest).split("&")) {
+    let at = part.indexOf("="), name3 = part.slice(0, at), value = part.slice(at + 1);
+    at > 0 && settings.set(name3, decode(name3 === "title" ? value.replace(/\+/g, " ") : value));
+  }
+  if (settings.get("v") !== "1") return { problems: [{ kind: "version" }] };
+  let number = (name3, usual, low, high) => {
+    let found = settings.get(name3);
+    if (found === void 0) return usual;
+    let n2 = Number(found);
+    return found !== "" && n2 >= low && n2 <= high ? n2 : (problems.push({ kind: "setting", name: name3, found }), usual);
+  }, name2 = settings.get("for") ?? "guitar", instrument = instruments2.find((i) => i.name.toLowerCase() === name2.toLowerCase());
+  if (!instrument) return { problems: [{ kind: "instrument", found: name2 }] };
+  let tempo = number("tempo", 80, 20, 300), beatsPerBar = number("beats", 4, 1, 16), pickup = number("pickup", 0, 0, beatsPerBar), count2 = instrument.strings.length, notes = [], bar = pickup ? 0 : 1, barStart = 0, bars = (settings.get("notes") ?? "").trim().replace(/\s*([,/:])\s*/g, "$1").replace(/ +/g, "+").split("/");
+  bars.at(-1) === "" && bars.pop();
+  for (let line2 of bars) {
+    let full = bar === 0 ? pickup : beatsPerBar, at = 0, readable = !0;
+    for (let group of line2.split(",")) {
+      let parts = group.split("+").map((p) => /^(?:(\d+)-(\d+)|r)(?::(\d*\.?\d+))?$/.exec(p)), lengths = parts.map((p) => p?.[3] === void 0 ? NaN : Number(p[3]));
+      for (let i = lengths.length - 2; i >= 0; i--) Number.isNaN(lengths[i]) && (lengths[i] = lengths[i + 1]);
+      if (parts.some((p) => !p) || lengths.some((l) => !(l > 0))) {
+        problems.push({ kind: "unreadable", bar, found: group }), readable = !1;
+        continue;
+      }
+      let used = /* @__PURE__ */ new Set();
+      parts.forEach((p, i) => {
+        if (p[1] === void 0) return;
+        let string = Number(p[1]), fret = Number(p[2]), found = `${string}-${fret}`;
+        string < 1 || string > count2 ? problems.push({ kind: "noSuchString", bar, found }) : fret > 24 ? problems.push({ kind: "noSuchFret", bar, found }) : used.has(string) ? problems.push({ kind: "stringTwice", bar, found }) : notes.push({ start: tidy2(barStart + at), length: tidy2(lengths[i]), string, fret, pitch: pitchOf(instrument.strings[count2 - string].hz) + fret }), used.add(string);
+      }), at += Math.min(...lengths);
+    }
+    readable && Math.abs(at - full) > 0.05 && problems.push({ kind: "barLength", bar, expected: full, found: tidy2(at) }), barStart += full, bar++;
+  }
+  return !notes.length && !problems.length && problems.push({ kind: "noNotes" }), problems.length ? { problems } : (notes.sort((a, b) => a.start - b.start || b.string - a.string), { song: { title: [...(settings.get("title") ?? "").replace(/\p{Surrogate}/gu, "").trim()].slice(0, 80).join("") || "Untitled", instrument: instrument.name, strings: count2, tempo, beatsPerBar, pickup, notes, length: barStart } });
+}
+function writeSong(song) {
+  let text2 = (n2) => String(tidy2(n2)), bars = [], ends = song.pickup ? [song.pickup] : [];
+  for (; (ends.at(-1) ?? 0) < song.length - 0.05; ) ends.push((ends.at(-1) ?? 0) + song.beatsPerBar);
+  let starts = [...new Set(song.notes.map((n2) => n2.start))], from = 0;
+  for (let end of ends) {
+    let groups = [], here = starts.filter((s) => s >= from && s < end - 1e-6);
+    (!here.length || here[0] - from > 1e-6) && groups.push(`r:${text2((here[0] ?? end) - from)}`), here.forEach((s, i) => {
+      let gap = (here[i + 1] ?? end) - s, notes = song.notes.filter((n2) => n2.start === s), shortest = Math.min(...notes.map((n2) => n2.length)), parts = notes.map((n2, k) => `${n2.string}-${n2.fret}${notes[k + 1]?.length === n2.length ? "" : `:${text2(n2.length)}`}`);
+      shortest > gap + 1e-6 && parts.push(`r:${text2(gap)}`), groups.push(parts.join("+")), shortest < gap - 0.05 && groups.push(`r:${text2(gap - shortest)}`);
+    }), bars.push(groups.join(",")), from = end;
+  }
+  let settings = ["v=1", `title=${encodeURIComponent(song.title)}`, `for=${song.instrument.toLowerCase()}`, `tempo=${text2(song.tempo)}`, `beats=${text2(song.beatsPerBar)}`];
+  return song.pickup && settings.push(`pickup=${text2(song.pickup)}`), [...settings, `notes=${bars.join("/")}`].join("&");
+}
+
+// src/practice/library.ts
+var Library = class {
+  store;
+  instruments;
+  builtIn;
+  saved;
+  /** Reading is only done once for each song, as the list is asked for on every frame. */
+  known = /* @__PURE__ */ new Map();
+  best;
+  /** `best` gives a song's best score from the practice records, by its lasting key. */
+  constructor(store, instruments2, builtIn, best2 = () => null) {
+    this.store = store, this.instruments = instruments2, this.builtIn = builtIn, this.best = best2, this.saved = this.load() ?? [];
+  }
+  list() {
+    let rows = /* @__PURE__ */ new Map(), all = [...this.saved.filter((id) => !this.builtIn.includes(id)).map((id) => [id, !1]), ...this.builtIn.map((id) => [id, !0])];
+    for (let [id, builtIn] of all) {
+      let s = this.get(id);
+      if (!s) continue;
+      let song = songKey(s), version = versionOf(s), row = rows.get(song);
+      row ? (row.seen.add(version), row.versions = row.seen.size) : rows.set(song, { id, title: s.title, instrument: s.instrument, builtIn, song, version, versions: 1, ...songFacts(s), best: this.best(song), seen: /* @__PURE__ */ new Set([version]) });
+    }
+    return [...rows.values()].map(({ seen: _, ...row }) => row);
+  }
+  get(id) {
+    return this.known.has(id) || this.known.set(id, readSong(id, this.instruments, 1 / 0).song ?? null), this.known.get(id);
+  }
+  /** Newest first. A version already kept (same song, same music) is replaced, not copied.
+   * False if it couldn't be saved for next time. */
+  add(song) {
+    let id = writeSong(song), key2 = songKey(song), version = versionOf(song);
+    return this.builtIn.includes(id) ? { id, saved: !0 } : { id, saved: this.change(() => [id, ...this.saved.filter((s) => !this.is(s, key2, version))]) };
+  }
+  /** Removes every saved version of the song this one is a version of. */
+  remove(id) {
+    let s = this.get(id), key2 = s && songKey(s);
+    return this.change(() => this.saved.filter((other) => other !== id && !(key2 && this.is(other, key2))));
+  }
+  is(id, key2, version) {
+    let s = this.get(id);
+    return !!s && songKey(s) === key2 && (version === void 0 || versionOf(s) === version);
+  }
+  /** Reads again first, in case another tab saved something. */
+  change(make3) {
+    let stored = this.load();
+    stored && (this.saved = stored), this.saved = make3();
+    try {
+      return this.store.write(JSON.stringify(this.saved)), !0;
+    } catch {
+      return !1;
+    }
+  }
+  /** Null if what's stored can't be read, so what's in memory is kept. */
+  load() {
+    try {
+      let list = JSON.parse(this.store.read() ?? "[]");
+      return Array.isArray(list) ? list.filter((s) => typeof s == "string") : null;
+    } catch {
+      return null;
+    }
+  }
+};
+
+// src/shared/stage.ts
+var Stage = class {
+  view = null;
+  last = null;
+  place;
+  actions;
+  constructor(place, actions) {
+    this.place = place, this.actions = actions;
+  }
+  use(make3) {
+    this.place.replaceChildren(), this.view = make3(this.place, this.actions), this.last !== null && this.view.show(this.last);
+  }
+  show(snapshot) {
+    this.last = snapshot, this.view?.show(snapshot);
+  }
+};
+
+// src/shared/listening.ts
+var Listening = class {
+  mic = null;
+  wanted = !1;
+  attempt = 0;
+  open;
+  report;
+  constructor(open, report) {
+    this.open = open, this.report = report;
+  }
+  async start() {
+    this.wanted = !0, this.close();
+    let attempt = this.attempt, stopped = !1, tell = () => this.report(stopped ? "interrupted" : "on", this.mic);
+    this.report("starting", null);
+    try {
+      let mic2 = await this.open((now2) => {
+        stopped = now2, attempt === this.attempt && this.mic && tell();
+      });
+      if (attempt !== this.attempt) return mic2.close();
+      this.mic = mic2, tell();
+    } catch (e) {
+      if (attempt !== this.attempt) return;
+      this.wanted = !1, this.report("failed", null, e);
+    }
+  }
+  hide() {
+    this.close();
+  }
+  /** Lets go of the microphone until the next `start`, so returning to the page doesn't open it. */
+  stop() {
+    this.wanted = !1, this.close(), this.report("off", null);
+  }
+  async see() {
+    this.wanted && !this.mic && await this.start();
+  }
+  close() {
+    this.attempt++, this.mic?.close(), this.mic = null;
+  }
+};
+
+// src/practice/conductor.ts
+var Conductor = class {
+  /** Beats a second in this round. */
+  rate;
+  from;
+  since;
+  holdAt;
+  constructor(song, round2, now2) {
+    this.rate = song.tempo / 60 * (round2.mode === "waits" ? 1 : round2.speed), this.from = -song.beatsPerBar, this.since = now2, this.holdAt = 1 / 0;
+  }
+  position(now2) {
+    return Math.min(this.from + (now2 - this.since) * this.rate, this.holdAt);
+  }
+  /** Stop at this place until told otherwise. */
+  holdFor(position, now2) {
+    this.from = this.position(now2), this.since = now2, this.holdAt = position;
+  }
+  /** Go straight to a place, for a player who is ahead of the notes. */
+  jumpTo(position, now2) {
+    this.from = position, this.since = now2;
+  }
+  seconds(beats2) {
+    return beats2 / this.rate;
+  }
+};
+
+// src/practice/matcher.ts
+var Matcher = class {
+  song;
+  open;
+  /** Notes due when something was played that the listener couldn't name. */
+  unsure = /* @__PURE__ */ new Set();
+  constructor(song) {
+    this.song = song, this.open = new Set(song.notes.keys());
+  }
+  /** Pitches of the next notes, which the listener may use as a hint. */
+  get due() {
+    let next2 = this.next();
+    return next2 === null ? [] : this.song.notes.filter((n2, i) => n2.start === next2 && this.open.has(i));
+  }
+  /** Where the next unplayed notes start, or null at the end. */
+  next() {
+    for (let i of this.open) return this.song.notes[i].start;
+    return null;
+  }
+  /** In time with the music. `position` is where the song was when the sound began. */
+  inTime(heard, position, secondsPerBeat) {
+    let late = (i) => (position - this.song.notes[i].start) * secondsPerBeat, near = [...this.open].filter((i) => Math.abs(late(i)) <= 0.3);
+    return !heard.pitches.length && near.length && this.unsure.add(near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b)))[0]), this.pair(heard, near, late);
+  }
+  /** Notes whose time has passed. */
+  passed(position, secondsPerBeat) {
+    return [...this.open].filter((i) => (position - this.song.notes[i].start) * secondsPerBeat > 0.3).map((note) => (this.open.delete(note), { kind: this.unsure.has(note) ? "cannotTell" : "missed", note }));
+  }
+  /** Waiting for the player: only the next notes count, whenever they come. */
+  waiting(heard) {
+    let next2 = this.next();
+    return this.pair(heard, [...this.open].filter((i) => this.song.notes[i].start === next2), () => 0);
+  }
+  /** Leaves out the notes that are due. */
+  skip() {
+    let next2 = this.next();
+    return [...this.open].filter((i) => this.song.notes[i].start === next2).map((note) => (this.open.delete(note), { kind: "cannotTell", note }));
+  }
+  pair(heard, near, late) {
+    let byTime = near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b))), facts = [];
+    for (let pitch of heard.pitches) {
+      let off = (i) => (pitch - this.song.notes[i].pitch) * 100, note = byTime.find((i) => this.open.has(i) && Math.abs(off(i)) <= 60);
+      note === void 0 ? facts.push({ kind: "wrong", near: byTime[0] ?? null, pitch }) : (this.open.delete(note), facts.push({ kind: "played", note, centsOff: Math.round(off(note)), lateBy: late(note) }));
+    }
+    return facts;
+  }
+};
+
+// src/practice/controller.ts
+var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicrophone", NotFoundError: "microphoneMissing", ListenerError: "listenerMissing" }, RESULT_SECONDS = 4, KEPT_SECONDS = 3, TRIES = 3, THINKING = 0.15, NOT_PLAYED = 1, Controller = class {
+  parts;
+  publish;
+  microphone;
+  listening = "no";
+  problem = "notStarted";
+  screen = "songs";
+  song = null;
+  history = [];
+  round = { mode: "waits" };
+  chosenSpeed = null;
+  conductor = null;
+  matcher = null;
+  facts = [];
+  marks = [];
+  heard = null;
+  tries = 0;
+  startsAt = 0;
+  /** The player asked to play, and is waiting for the microphone. */
+  wants = !1;
+  result = null;
+  resultAt = 0;
+  /** When this round began, on the game's clock. Nothing heard before then belongs to it. */
+  roundAt = 0;
+  rest = RESULT_SECONDS;
+  /** The game's own clock stops while paused. */
+  pausedAt = null;
+  pausedFor = 0;
+  /** Rounds begun in this game, and when the one under way began on the parts' clock. */
+  plays = 0;
+  began = 0;
+  skipped = 0;
+  constructor(parts, publish) {
+    this.parts = parts, this.publish = publish, this.microphone = new Listening((interrupted) => parts.ears.open((h) => this.hear(h), interrupted), (status, _mic, error) => {
+      this.listening = status === "on" ? "yes" : status === "starting" ? "starting" : "no", this.problem === "cannotHearChords" || (status === "on" ? (this.problem = null, parts.stayAwake(!0), this.wants && this.carryOn(), this.wants = !1, this.song && this.screen === "playing" && !this.conductor && this.beginRound()) : status === "off" || status !== "starting" && (this.problem = status === "interrupted" ? "microphoneStopped" : WHY[error.name] ?? "microphoneFailed", this.wants = !1, this.stop())), this.send();
+    }), this.send();
+  }
+  openSong(id) {
+    let song = this.parts.library.get(id);
+    song && this.play(song);
+  }
+  playAgain() {
+    this.song && this.play(this.song);
+  }
+  leave() {
+    this.leaveSong(), this.screen = "songs", this.send();
+  }
+  /** Asks for the microphone if needed, and carries on if paused. */
+  start() {
+    if (this.problem !== "cannotHearChords") {
+      if (this.listening === "yes")
+        return this.carryOn(), this.send();
+      this.wants = !0, this.listening === "no" && this.microphone.start();
+    }
+  }
+  setSpeed(speed2) {
+    speed2 && this.tell(!1), this.chosenSpeed = speed2, speed2 && this.screen === "roundOver" && this.result ? this.result = { ...this.result, next: speed2 } : speed2 ? (this.round = speed2, this.conductor && this.beginRound()) : this.screen === "roundOver" && this.result && (this.result = { ...this.result, next: this.upcoming() }, this.result.next === "finished" && (this.screen = "finished")), this.send();
+  }
+  setRest(rest) {
+    this.rest = rest, this.send();
+  }
+  nextRound() {
+    this.screen !== "roundOver" || !this.result || this.result.next === "finished" || this.pausedAt !== null || (this.round = this.result.next, this.beginRound(), this.send());
+  }
+  pause() {
+    this.stop(), this.send();
+  }
+  resume() {
+    this.song && this.start();
+  }
+  /** Lets go of the microphone: the game is off screen until the next song. */
+  release() {
+    this.wants = !1, this.stop(), this.problem || (this.problem = "notStarted"), this.microphone.stop();
+  }
+  skip() {
+    if (!this.canSkip || !this.matcher || !this.conductor || !this.song) return;
+    let skipped = this.matcher.skip();
+    this.skipped += skipped.length, this.take(skipped), this.conductor.holdFor(this.matcher.next() ?? this.song.length, this.clock()), this.tries = 0, this.heard = null, this.hint(), this.send();
+  }
+  pageHidden() {
+    this.tell(!1), this.wants = !1, this.stop(), this.microphone.hide(), this.send();
+  }
+  /** Stays paused, so the player isn't caught out. */
+  pageShown() {
+    this.microphone.see();
+  }
+  /** Call for every frame drawn. */
+  tick() {
+    if (this.parts.stayAwake(!1), this.pausedAt !== null || !this.song) return;
+    let now2 = this.clock();
+    if (this.screen === "roundOver" && this.rest !== "tap" && now2 - this.resultAt >= this.rest && this.result)
+      this.result.next !== "finished" && (this.round = this.result.next, this.beginRound(this.rest === 0));
+    else if (this.screen === "playing" && this.conductor && this.matcher)
+      this.result && (this.round.mode === "keepsTime" ? this.conductor.position(now2) >= this.startsAt : now2 - this.roundAt >= KEPT_SECONDS) && (this.result = null), this.round.mode === "keepsTime" && this.take(this.matcher.passed(this.conductor.position(now2 - this.parts.delay.seconds - THINKING), this.conductor.seconds(1))), (this.round.mode === "waits" ? this.matcher.next() === null : this.conductor.position(now2) >= this.song.length && this.matcher.next() === null) && this.endRound(now2);
+    else return;
+    this.send();
+  }
+  hear(heard) {
+    let played = heard.at - this.parts.delay.seconds;
+    if (this.pausedAt !== null && played > this.pausedAt || this.screen !== "playing" || !this.conductor || !this.matcher || !this.song) return;
+    this.parts.stayAwake(!0);
+    let at = played - this.pausedFor, position = this.conductor.position(at);
+    if (!(at < this.roundAt)) {
+      if (this.round.mode === "keepsTime") {
+        let facts = this.matcher.inTime(heard, position, this.conductor.seconds(1));
+        this.take(position < this.startsAt ? facts.filter((f) => f.kind !== "wrong") : facts);
+      } else {
+        let due2 = this.matcher.next(), facts = this.matcher.waiting(heard);
+        this.take(facts);
+        let right = facts.some((f) => f.kind !== "wrong");
+        this.heard = right ? null : heard.pitches, this.tries = right ? 0 : this.tries + 1;
+        let next2 = this.matcher.next();
+        next2 !== due2 && (due2 !== null && position < due2 && this.conductor.jumpTo(due2, at), this.conductor.holdFor(next2 ?? this.song.length, this.clock()));
+      }
+      this.hint(), this.send();
+    }
+  }
+  play(song) {
+    this.leaveSong(), this.song = song, this.screen = "playing";
+    let first = this.upcoming();
+    this.round = first === "finished" ? { mode: "waits" } : first, this.marks = song.notes.map(() => null), !this.parts.ears.chords && song.notes.some((n2, i) => n2.start === song.notes[i + 1]?.start) ? this.problem = "cannotHearChords" : this.listening === "yes" && this.beginRound(), this.send();
+  }
+  /** Keeping the score shows it during the count. */
+  beginRound(keepScore = !1) {
+    let song = this.song, now2 = this.clock();
+    this.screen = "playing", this.heard = null, keepScore || (this.result = null), this.tries = this.startsAt = 0, this.facts = [], this.marks = song.notes.map(() => null), this.matcher = new Matcher(song), this.conductor = new Conductor(song, this.round, now2), this.roundAt = now2, this.plays++, this.began = this.parts.now(), this.skipped = 0, this.round.mode === "waits" && this.conductor.holdFor(this.matcher.next(), now2), this.hint();
+  }
+  endRound(now2) {
+    if (this.round.mode === "keepsTime") {
+      let delay = this.parts.delay.learn(this.facts.flatMap((f) => f.kind === "played" ? [f.lateBy] : [])), facts = this.facts.map((f) => f.kind === "played" ? { ...f, lateBy: f.lateBy - delay } : f);
+      this.facts = [], this.take(facts);
+    }
+    let result = { round: this.round, facts: this.facts, score: this.parts.scorer.score(this.facts, this.song, this.round) };
+    this.history.push(result);
+    let next2 = this.upcoming();
+    this.result = { score: result.score, of: this.round, next: next2 }, this.resultAt = now2, this.screen = next2 === "finished" ? "finished" : "roundOver", this.parts.ears.expect([]), this.tell(!0, result.score, now2);
+  }
+  /** Tells the recorder about the round under way, finished or not. Nothing is under way between rounds. */
+  tell(done, score = null, now2 = this.clock()) {
+    if (!this.parts.record || !this.song || !this.conductor || !done && this.screen !== "playing" || !done && !this.facts.length && now2 - this.roundAt < NOT_PLAYED) return;
+    let count2 = (kind) => this.facts.filter((f) => f.kind === kind).length;
+    try {
+      this.parts.record.round({
+        play: this.plays,
+        began: this.began,
+        song: this.song,
+        round: this.round,
+        chosen: this.chosenSpeed !== null,
+        done,
+        score,
+        seconds: now2 - this.roundAt,
+        counts: { right: count2("played"), missed: count2("missed"), unclear: count2("cannotTell") - this.skipped, wrong: count2("wrong"), skipped: this.skipped }
+      });
+    } catch {
+    }
+  }
+  upcoming() {
+    return this.chosenSpeed ?? this.parts.pacer.next(this.history);
+  }
+  take(facts) {
+    if (facts.length) {
+      this.round.mode === "waits" && (this.result = null), this.facts.push(...facts);
+      for (let f of facts) {
+        let mark = this.parts.scorer.mark(f, this.round);
+        mark && (this.marks[mark.note] = mark);
+      }
+    }
+  }
+  hint() {
+    this.parts.ears.expect(this.matcher.due.map((n2) => n2.pitch));
+  }
+  leaveSong() {
+    this.tell(!1), this.song = this.conductor = this.matcher = this.result = this.heard = null, this.problem === "cannotHearChords" && (this.problem = this.listening === "yes" ? null : "notStarted"), this.history = [], this.facts = [], this.marks = [], this.wants = !1, this.round = { mode: "waits" }, this.go(), this.parts.ears.expect([]);
+  }
+  get canSkip() {
+    return this.screen === "playing" && this.round.mode === "waits" && this.tries >= TRIES;
+  }
+  /** After a pause in a timed round, count in again before the place where it stopped. */
+  carryOn() {
+    this.pausedAt !== null && (this.go(), !(!this.conductor || !this.song || this.screen !== "playing" || this.round.mode !== "keepsTime") && (this.startsAt = Math.max(this.startsAt, this.conductor.position(this.clock())), this.conductor.jumpTo(this.startsAt - this.song.beatsPerBar, this.clock())));
+  }
+  clock() {
+    return (this.pausedAt ?? this.parts.now()) - this.pausedFor;
+  }
+  stop() {
+    this.song && (this.pausedAt ??= this.parts.now());
+  }
+  go() {
+    this.pausedAt !== null && (this.pausedFor += this.parts.now() - this.pausedAt, this.pausedAt = null);
+  }
+  send() {
+    this.publish({
+      screen: this.screen,
+      song: this.song,
+      roundNumber: this.history.length + (this.screen === "playing" ? 1 : 0),
+      round: this.round,
+      chosenSpeed: this.chosenSpeed,
+      position: this.conductor ? this.conductor.position(this.clock()) : -(this.song?.beatsPerBar ?? 0),
+      startsAt: this.startsAt,
+      marks: [...this.marks],
+      heard: this.heard,
+      canSkip: this.canSkip,
+      result: this.result,
+      rest: this.rest,
+      paused: this.pausedAt !== null,
+      listening: this.listening,
+      problem: this.problem
+    });
+  }
+};
+
+// src/practice/delay.ts
+var Delay = class {
+  store;
+  seconds = 0;
+  constructor(store) {
+    this.store = store;
+    try {
+      this.seconds = this.allowed(Number(store.read()));
+    } catch {
+    }
+  }
+  /** Takes how late each note of a round was, and returns how much of that was newly put down to delay. */
+  learn(late) {
+    if (late.length < 4) return 0;
+    let sorted = [...late].sort((a, b) => a - b), middle = (sorted[sorted.length - 1 >> 1] + sorted[sorted.length >> 1]) / 2, before = this.seconds;
+    this.seconds = this.allowed(before + middle);
+    try {
+      this.store.write(String(this.seconds));
+    } catch {
+    }
+    return this.seconds - before;
+  }
+  allowed(n2) {
+    return Math.min(0.25, Math.max(0, n2 || 0));
+  }
+};
+
+// src/shared/microphone.ts
+async function openMicrophone(onSound, onInterrupted) {
+  if (!navigator.mediaDevices) throw new DOMException("", "NotSupportedError");
+  let stream = await navigator.mediaDevices.getUserMedia({
+    audio: { echoCancellation: !1, noiseSuppression: !1, autoGainControl: !1, channelCount: 1 }
+  }), track = stream.getAudioTracks()[0], context = new AudioContext(), check = () => onInterrupted(track.muted || track.readyState === "ended" || context.state !== "running"), close = () => {
+    context.onstatechange = null, track.stop(), context.close();
+  };
+  try {
+    await context.audioWorklet.addModule("capture-worklet.js");
+    let capture = new AudioWorkletNode(context, "capture", { numberOfOutputs: 0 });
+    capture.port.onmessage = (e) => onSound(e.data), context.createMediaStreamSource(stream).connect(capture), await context.resume();
+  } catch (e) {
+    throw close(), e;
+  }
+  return track.onmute = track.onunmute = track.onended = context.onstatechange = check, check(), { rate: context.sampleRate, settings: track.getSettings(), label: track.label, close };
+}
+
+// src/practice/ears.ts
+var Listener = class _Listener {
+  wasm;
+  constructor(wasm) {
+    this.wasm = wasm;
+  }
+  static async load(bytes) {
+    return new _Listener((await WebAssembly.instantiate(await WebAssembly.compile(bytes), {})).exports);
+  }
+  start(rate) {
+    this.wasm.start(rate);
+  }
+  /** Times are in seconds of sound since the start. */
+  push(sound) {
+    let heard = [], most = this.wasm.input_samples();
+    for (let from = 0; from < sound.length; from += most) {
+      let part = sound.subarray(from, from + most), at = this.wasm.input_ptr();
+      new Float32Array(this.wasm.memory.buffer, at, part.length).set(part);
+      let length = this.wasm.push(part.length), out = this.wasm.output_ptr(), numbers = [...new Float64Array(this.wasm.memory.buffer, out, length)];
+      for (; numbers.length; ) {
+        let [time, count2] = numbers.splice(0, 2);
+        heard.push({ at: time, pitches: numbers.splice(0, count2) });
+      }
+    }
+    return heard;
+  }
+}, SoundClock = class {
+  zero = 1 / 0;
+  latest = 0;
+  /** `soundSeconds` of sound had arrived by `now`. */
+  arrived(soundSeconds, now2) {
+    let zero = now2 - soundSeconds;
+    this.zero = Math.min(zero, this.zero + Math.max(0, now2 - this.latest) * 5e-4), this.latest = now2;
+  }
+  at(soundSeconds) {
+    return this.zero + soundSeconds;
+  }
+}, MicrophoneEars = class {
+  chords = !1;
+  listener;
+  now;
+  openMicrophone;
+  /** `open` defaults to the page's own microphone; a page with other listeners passes a shared one. */
+  constructor(listener, now2, open = openMicrophone) {
+    this.listener = listener, this.now = now2, this.openMicrophone = open;
+  }
+  async open(hear, interrupted) {
+    let listener = await this.listener(), clock = new SoundClock(), samples = 0, rate = 0, take = (sound) => {
+      samples += sound.length, clock.arrived(samples / rate, this.now());
+      for (let h of listener.push(sound)) hear({ at: clock.at(h.at), pitches: h.pitches });
+    }, early = [], microphone = await this.openMicrophone((sound) => {
+      rate ? take(sound) : early.push(sound);
+    }, interrupted);
+    return listener.start(microphone.rate), rate = microphone.rate, early.forEach(take), microphone;
+  }
+  /** Not needed to hear single notes. */
+  expect() {
+  }
+};
+
+// src/practice/pacer.ts
+var round = (n2) => Math.round(n2 * 100) / 100, stepPacer = {
+  next(history2) {
+    let last = history2.at(-1);
+    if (!last) return { mode: "waits" };
+    if (last.round.mode === "waits") return { mode: "keepsTime", speed: 0.5 };
+    let { speed: speed2 } = last.round;
+    return last.score >= 85 ? speed2 >= 1 ? "finished" : { mode: "keepsTime", speed: Math.min(1, round(speed2 + 0.1)) } : last.score >= 60 ? last.round : speed2 <= 0.5 ? { mode: "waits" } : { mode: "keepsTime", speed: Math.max(0.5, round(speed2 - 0.1)) };
+  }
+};
+
+// src/practice/pretend.ts
+var PLAYERS = { "Plays well": { off: 0.03, misses: 0, wrong: 0 }, "Plays unevenly": { off: 0.13, misses: 0.08, wrong: 0.05 }, Struggles: { off: 0.22, misses: 0.45, wrong: 0.2 } }, Pretend = class {
+  chords = !0;
+  player = "Plays well";
+  hear = null;
+  due = [];
+  plans = [];
+  round = "";
+  ready = 0;
+  now;
+  sound;
+  constructor(now2, sound) {
+    this.now = now2, this.sound = sound;
+  }
+  async open(hear) {
+    return this.hear = hear, { close: () => {
+      this.hear = null;
+    } };
+  }
+  expect(pitches) {
+    pitches.join() !== this.due.join() && (this.ready = this.now() + 0.45), this.due = pitches;
+  }
+  /** Call after each snapshot has been sent out, never while one is. */
+  play(s) {
+    if (!this.hear || s.screen !== "playing" || s.paused || !s.song) {
+      s.screen !== "playing" && (this.round = "");
+      return;
+    }
+    let now2 = this.now(), p = PLAYERS[this.player];
+    if (s.round.mode === "waits") {
+      this.due.length && now2 >= this.ready && s.position >= (s.song.notes[s.marks.findIndex((m) => !m)]?.start ?? 0) - 0.05 && (this.ready = now2 + 0.45, this.pluck(now2, [...this.due]));
+      return;
+    }
+    let beat = 60 / s.song.tempo / s.round.speed, key2 = `${s.song.title} ${s.roundNumber}`;
+    if (key2 !== this.round) {
+      this.round = key2;
+      let wobble = /* @__PURE__ */ new Map();
+      this.plans = s.song.notes.flatMap((n2) => {
+        wobble.has(n2.start) || wobble.set(n2.start, Math.random() < p.misses ? null : (Math.random() + Math.random() - 1) * p.off * 1.6);
+        let off = wobble.get(n2.start);
+        return off === null ? [] : [{ at: n2.start + off / beat, pitch: n2.pitch + (Math.random() < p.wrong ? 1 : 0) }];
+      }).sort((a, b) => a.at - b.at);
+    }
+    for (; this.plans.length && this.plans[0].at <= s.position; ) {
+      let { at } = this.plans[0], together = [];
+      for (; this.plans.length && this.plans[0].at === at; ) together.push(this.plans.shift().pitch);
+      this.pluck(now2 - (s.position - at) * beat, together);
+    }
+  }
+  pluck(at, pitches) {
+    pitches.forEach(this.sound), this.hear({ at, pitches });
+  }
+};
+
+// src/practice/scorer.ts
+var simpleScorer = {
+  mark(fact, round2) {
+    if (fact.kind === "wrong") return null;
+    if (fact.kind === "cannotTell") return { note: fact.note, good: null, why: "notJudged" };
+    if (fact.kind === "missed") return { note: fact.note, good: 0, why: "missed" };
+    let off = Math.abs(fact.lateBy);
+    return round2.mode === "waits" || off <= 0.08 ? { note: fact.note, good: 1, why: "right" } : { note: fact.note, good: off <= 0.15 ? 0.7 : 0.4, why: fact.lateBy < 0 ? "early" : "late" };
+  },
+  score(facts, _song, round2) {
+    let marks = facts.map((f) => simpleScorer.mark(f, round2)).filter((m) => m !== null && m.good !== null);
+    if (!marks.length) return 0;
+    let earned = marks.reduce((sum, m) => sum + m.good, 0), wrong = facts.filter((f) => f.kind === "wrong").length;
+    return Math.round(100 * Math.max(0, earned - wrong * 0.25) / marks.length);
+  }
+};
+
+// src/practice/views/menus.ts
+function make(tag, css = "", ...children) {
+  let e = document.createElement(tag);
+  return css && (e.className = css), e.append(...children.filter((c) => c !== null && c !== !1)), e;
+}
+function button(text2, act, css = "") {
+  let b = make("button", css, text2);
+  return b.onclick = act, b;
+}
+function menu(s) {
+  return s.screen === "songs" ? make("section", "menu") : null;
+}
+
+// src/practice/views/tab.css
+var tab_default = `/* Colours, type and glow come from shared/themes.ts, so nothing here belongs to one look. */
+.screen{width:100%;margin:auto;text-transform:var(--letters)}
+.screen h1{font-size:24px;line-height:1.15;margin:0;overflow-wrap:anywhere}.screen p{margin:.4em 0}
+.screen button{font:600 17px var(--font);text-transform:inherit;min-height:48px;padding:0 22px;border-radius:var(--pressRound);border:2px solid var(--faint);background:none;color:var(--ink)}
+.screen button.main{background:var(--accent);border-color:var(--accent);color:var(--noteInk);box-shadow:0 0 var(--glow) var(--accent)}
+.screen button:focus-visible,.screen input:focus-visible{outline:3px solid var(--good);outline-offset:2px}.screen button:disabled{opacity:.5}
+.screen .buttons{display:flex;flex-wrap:wrap;gap:10px}
+.screen .menu{max-width:900px;margin:auto;padding-bottom:56px}@media(orientation:landscape){.screen .menu{padding:0 52px 0 0}}.screen .menu h1,.screen .play header{padding-bottom:8px;background:var(--strip) 0 100%/100% 5px no-repeat}/* Fills the screen, so the notes are as big as they can be. */
+
+.screen .play{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:10px;height:calc(100dvh - 24px)}
+.screen .play header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 20px}.screen .speed{color:var(--note);font-weight:600}
+.screen .play .buttons{padding-right:52px}
+@media(orientation:landscape){.screen .play:has(.board){grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;gap:8px 16px}.screen .play:has(.board) .board{grid-area:2/1/3/3}.screen .play:has(.board) .buttons{grid-area:1/2}.screen .play:has(.board) header{align-items:center;flex-wrap:nowrap}.screen .play:has(.board) h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.screen .speed{white-space:nowrap}}
+.screen .board{position:relative;display:grid;align-content:center;overflow:hidden}.screen .board svg{display:block;width:100%;font-family:var(--font)}
+.screen .string{stroke:var(--faint)}.screen .bar{stroke:var(--faint);stroke-width:2;opacity:.55}.screen .line{stroke:var(--play);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 var(--glow) var(--play))}.screen .name{fill:var(--soft)}
+.screen .note rect{fill:var(--note)}.screen .fret{font-weight:700;fill:var(--noteInk)}.screen .mark{font-weight:650;fill:var(--ink);stroke:var(--back);stroke-width:5;stroke-linejoin:round;paint-order:stroke}
+.screen .note.right rect{fill:var(--good);filter:drop-shadow(0 0 var(--glow) var(--good))}.screen .note.right .mark{fill:var(--good)}/* Green says it, and the word would run into the next note. */.screen .note.right[data-narrow] .mark{display:none}.screen .note.early rect,.screen .note.late rect{fill:var(--ink)}
+.screen .note.missed rect,.screen .note.notJudged rect{fill:var(--panel);stroke:var(--soft);stroke-dasharray:4 4}.screen .note.missed .fret,.screen .note.notJudged .fret{fill:var(--soft)}
+.screen .ghost rect{fill:var(--back);stroke:var(--ink);stroke-width:2.5;stroke-dasharray:6 4}.screen .ghost text{font-weight:700;fill:var(--ink)}
+.screen .help{position:absolute;right:0;bottom:0;display:flex;gap:10px;align-items:center}.screen .help button{background:var(--back)}.screen .help button[hidden]{display:none}.screen .heard{margin:0!important;padding:4px 14px;border-radius:var(--round);background:var(--panel);color:var(--ink);font-size:19px;font-weight:600}.screen .heard:empty{display:none}
+.screen .count{position:absolute;inset:0;display:grid;place-items:center;font-size:min(34vh,130px);font-weight:750;pointer-events:none;text-shadow:0 0 calc(var(--glow) * 3) var(--back),0 0 var(--glow) var(--back)}
+.screen .message{position:absolute;inset:0;margin:auto;width:min(88%,440px);height:fit-content;padding:14px 22px;border-radius:calc(var(--round) + 4px);background:var(--ink);color:var(--back);text-align:center;font-size:20px;font-weight:600}.screen .message[hidden]{display:none}.screen .message strong{display:block;font-size:52px;line-height:1}
+`;
+
+// src/practice/views/words.ts
+var MARK = { right: "Right", early: "Early", late: "Late", missed: "Missed", notJudged: "Not scored" }, speed = (r) => r.mode === "waits" ? "Waits for you" : r.speed === 1 ? "Full speed" : `${Math.round(r.speed * 100)}% speed`, NOTES = ["C", "C\u266F", "D", "D\u266F", "E", "F", "F\u266F", "G", "G\u266F", "A", "A\u266F", "B"], name = (pitch) => NOTES[pitch % 12];
+function heardText(pitches, due2) {
+  if (!pitches) return "";
+  let heard = pitches.map(Math.round);
+  if (!heard.length) return "Not sure which note that was";
+  let same = heard.length === 1 && due2.find((d) => d % 12 === heard[0] % 12);
+  return `Heard ${heard.map(name).join(" and ")}${same ? heard[0] < same ? ", but lower" : heard[0] > same ? ", but higher" : "" : ""}`;
+}
+function nextRound(now2, next2) {
+  return next2 === "finished" ? "You played it at full speed!" : next2.mode === "waits" ? "Next round: the notes wait for you" : now2.mode === "waits" ? `Next round: in time, at ${speed(next2)}` : next2.speed > now2.speed ? `Faster next round: ${speed(next2)}` : next2.speed < now2.speed ? `Slower next round: ${speed(next2)}` : "Next round: same speed";
+}
+var STARTING = "Getting the microphone ready\u2026", pausedText = (starting) => starting ? STARTING : "Paused";
+function problemText(p, starting = !1) {
+  if (starting) return STARTING;
+  switch (p) {
+    case "notStarted":
+      return "Get ready to play, then tap Start.";
+    case "microphoneBlocked":
+      return "The microphone is blocked. Allow it for this site, then try again.";
+    case "microphoneStopped":
+      return "The microphone stopped. Another app may be using it. Tap Start to try again.";
+    case "microphoneMissing":
+      return "This device doesn't seem to have a microphone.";
+    case "listenerMissing":
+      return "The game didn't finish loading. Check your connection, then tap Start to try again.";
+    case "noMicrophone":
+      return "This browser can't use the microphone. Try opening this page in Chrome.";
+    case "cannotHearChords":
+      return "This song has chords, and the game can only hear one note at a time for now.";
+    case "microphoneFailed":
+      return "The microphone didn't start. Close other apps that use it, then try again.";
+  }
+}
+
+// src/practice/views/tab-view.ts
+var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, text2 = "") => {
+  let e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+  for (let k in set) e.setAttribute(k, String(set[k]));
+  return e.textContent = text2, e;
+}, TabView = class {
+  place;
+  actions;
+  /** Between songs, the empty menu is drawn once. */
+  between = !1;
+  // What is drawn now, so only changes are redrawn. Never used to decide anything.
+  song = null;
+  last = null;
+  parts;
+  width = 0;
+  height = 0;
+  /** Between strings. Everything else is sized from it, so the notes fill whatever screen there is. */
+  gap = 38;
+  said = "";
+  /** The speed the spacing is for. */
+  speed = 1;
+  beat = 60;
+  constructor(place, actions) {
+    this.place = place, this.actions = actions;
+    let style = make("style", "", tab_default);
+    place.append(style, make("div", "screen")), new ResizeObserver(() => {
+      this.song && this.last && (this.layOut(), this.move(this.last));
+    }).observe(place.lastElementChild);
+  }
+  get screen() {
+    return this.place.querySelector(".screen");
+  }
+  show(s) {
+    this.last = s;
+    let between = menu(s);
+    if (between) {
+      this.between || this.screen.replaceChildren(between), this.between = !0, this.song = null;
+      return;
+    }
+    if (this.between = !1, !s.song) return;
+    let pace = s.round.mode === "waits" ? WAITING : Math.min(1, s.round.speed), moved = pace !== this.speed;
+    this.speed = pace, s.song !== this.song ? (this.song = s.song, this.build(s.song)) : moved && (this.width = 0, this.layOut()), s.marks.forEach((m, i) => {
+      let b = this.parts.blocks[i], look2 = `note ${m ? m.why : ""}`, label = b.lastElementChild;
+      b.getAttribute("class") !== look2 && (b.setAttribute("class", look2), label.textContent = m ? MARK[m.why] : "");
+    }), this.move(s), this.words(s);
+  }
+  build(song) {
+    let board = make("div", "board"), lanes = svg("svg", { role: "img", "aria-label": "Notes moving along the strings" }), moving = svg("g"), ghost = svg("g", { class: "ghost" }), blocks = song.notes.map((n2) => {
+      let g = svg("g", { class: "note" });
+      return g.append(svg("rect", { rx: 7 }), svg("text", { class: "fret", "text-anchor": "middle" }, String(n2.fret)), svg("text", { class: "mark" })), g;
+    });
+    moving.append(...blocks);
+    let title = make("h1", "", song.title), tempo = make("p", "speed"), heard = make("p", "heard"), skip = button("Skip this note", () => this.actions.skip()), count2 = make("div", "count"), message = make("div", "message"), controls = make("div", "buttons");
+    message.setAttribute("role", "status"), heard.setAttribute("role", "status"), board.append(lanes, make("div", "help", heard, skip), count2, message), this.parts = { lanes, moving, ghost, blocks, title, speed: tempo, heard, skip, board, count: count2, message, controls }, this.screen.replaceChildren(make("section", "play", make("header", "", title, tempo), board, controls)), this.said = "", this.width = this.height = 0, this.layOut();
+  }
+  y(string) {
+    return this.gap * (string - 0.1);
+  }
+  /** How long a beat is, and how many times that is the length at full speed. */
+  spacing() {
+    let lengths = this.song.notes.map((n2) => n2.length).sort((a, b) => a - b), shortest = lengths[0], typical = lengths[lengths.length >> 1], longest = lengths.at(-1), usual = Math.max(60, this.width / (this.width < 520 ? 5.5 : 8.5)), full = Math.max(usual, Math.min(usual * 6, (this.gap * 1.05 + 8) / shortest)), enough = Math.max(this.gap * 3 / typical, (this.width - this.line - this.gap) / longest), beat = Math.max(full, Math.min(full / this.speed, enough));
+    return { beat, spread: beat / full };
+  }
+  get line() {
+    return Math.max(76, this.width * 0.16);
+  }
+  /** Everything that depends on the size of the screen. */
+  layOut() {
+    let song = this.song, { lanes, moving, ghost, blocks, board } = this.parts, width = board.clientWidth, room = board.clientHeight;
+    if (width === this.width && room === this.height) return;
+    this.width = width, this.height = room;
+    let gap = this.gap = Math.max(26, Math.min(66, room / (song.strings + 0.5))), { beat, spread } = this.spacing(), big = gap * 0.52, small = Math.max(12, Math.min(18, gap * 0.36));
+    this.beat = beat;
+    let low = this.y(song.strings), height = low + gap * 0.55, top = this.y(1), names = NAMES[song.strings] ?? "";
+    lanes.setAttribute("viewBox", `0 0 ${width} ${height}`), lanes.setAttribute("height", String(height));
+    let still = Array.from({ length: song.strings }, (_, i) => [
+      svg("path", { class: "string", d: `M24 ${this.y(i + 1)}H${width}`, "stroke-width": 1.1 + i * 0.4 }),
+      svg("text", { class: "name", x: 2, y: this.y(i + 1) + 6, "font-size": 16 }, names[song.strings - 1 - i] ?? "")
+    ]).flat(), clip = svg("clipPath", { id: "lanes" });
+    clip.append(svg("rect", { x: 24, y: 0, width, height }));
+    let window = svg("g", { "clip-path": "url(#lanes)" });
+    window.append(moving), moving.querySelectorAll(".bar").forEach((b) => b.remove());
+    for (let b = song.pickup; b <= song.length; b += song.beatsPerBar) moving.prepend(svg("path", { class: "bar", d: `M${b * beat - 4 * spread - 5} ${top}V${low}` }));
+    blocks.forEach((g, i) => {
+      let n2 = song.notes[i], x = n2.start * beat, [rect, fret, mark] = g.children, y = this.y(n2.string), wide = Math.max(20, n2.length * beat - 8 * spread), set = (e, to) => {
+        for (let k in to) e.setAttribute(k, String(to[k]));
+      };
+      g.toggleAttribute("data-narrow", wide < 60), set(rect, { x, y: y - gap * 0.4, width: wide, height: gap * 0.8 }), set(fret, { x: x + Math.min(wide / 2, gap * 0.42), y: y + big * 0.35, "font-size": big }), set(mark, { x: x + 2, y: y - gap * 0.46, "font-size": small });
+    }), lanes.replaceChildren(clip, ...still, window, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }), ghost);
+  }
+  move(s) {
+    let { moving, ghost, count: count2, heard, skip } = this.parts, song = this.song;
+    moving.setAttribute("transform", `translate(${this.line - s.position * this.beat} 0)`);
+    let next2 = s.marks.findIndex((m) => !m), due2 = next2 < 0 || s.screen !== "playing" ? [] : song.notes.filter((n2, i) => n2.start === song.notes[next2].start && !s.marks[i]), key2 = due2.map((n2) => `${n2.string}-${n2.fret}`).join() + this.width + this.gap;
+    ghost.dataset.key !== key2 && (ghost.dataset.key = key2, ghost.replaceChildren(...due2.flatMap((n2) => [svg("rect", { x: this.line, y: this.y(n2.string) - this.gap * 0.42, width: this.gap * 0.84, height: this.gap * 0.84, rx: 8 }), svg("text", { x: this.line + this.gap * 0.42, y: this.y(n2.string) + this.gap * 0.18, "font-size": this.gap * 0.52, "text-anchor": "middle" }, String(n2.fret))])));
+    let said = s.screen === "playing" && !s.paused && !s.problem ? heardText(s.heard, due2.map((n2) => n2.pitch)) : "";
+    heard.textContent !== said && (heard.textContent = said), skip.hidden = !s.canSkip || s.paused || !!s.problem;
+    let left = s.round.mode === "keepsTime" && s.position < s.startsAt && s.screen === "playing" && !s.problem ? String(Math.ceil(s.startsAt - s.position)) : "", into = this.parts.message.querySelector(".count-in") ?? count2, shown2 = into === count2 ? left : left || "\xA0";
+    into.textContent !== shown2 && (into.textContent = shown2), into !== count2 && count2.textContent && (count2.textContent = "");
+  }
+  words(s) {
+    let { title, speed: tempo, message, controls } = this.parts, state = JSON.stringify([s.screen, s.round, s.roundNumber, s.result, s.rest, s.paused, s.problem, s.listening]);
+    if (state === this.said) return;
+    this.said = state, title.textContent = s.song.title, tempo.textContent = `Round ${Math.max(1, s.roundNumber)} \xB7 ${speed(s.round)}`;
+    let lines = s.problem ? [problemText(s.problem, s.listening === "starting")] : s.paused ? [pausedText(s.listening === "starting")] : s.result ? [`${s.result.score}%`, nextRound(s.result.of, s.result.next)] : [];
+    message.className = `message ${s.result && !s.problem && !s.paused ? "result" : ""}`, message.hidden = !lines.length, message.replaceChildren(...lines.map((l, i) => make(i || lines.length === 1 ? "p" : "strong", "", l))), s.result && s.screen === "playing" && s.round.mode === "keepsTime" && !s.problem && !s.paused && message.append(make("strong", "count-in"));
+    let start2 = button("Start", () => this.actions.start(), "main");
+    start2.disabled = s.listening === "starting", controls.replaceChildren(...[
+      s.screen === "finished" ? button("Play again", () => this.actions.playAgain(), "main") : s.problem === "cannotHearChords" ? null : s.problem ? start2 : s.paused ? button("Carry on", () => this.actions.resume(), "main") : s.screen === "roundOver" && s.rest === "tap" ? button("Next round", () => this.actions.nextRound(), "main") : button("Pause", () => this.actions.pause()),
+      button("Songs", () => this.actions.leave())
+    ].filter((b) => b !== null));
+  }
+};
+
+// src/practice/views/words-view.ts
+var WordsView = class {
+  screen = make("div", "screen");
+  actions;
+  key = "";
+  constructor(place, actions) {
+    this.actions = actions, place.append(make("style", "", tab_default), this.screen);
+  }
+  show(s) {
+    let lines = this.lines(s), key2 = JSON.stringify([s.screen, lines, s.canSkip, s.rest, s.paused, s.problem, s.listening]);
+    if (key2 === this.key) return;
+    this.key = key2;
+    let between = menu(s);
+    if (between) return this.screen.replaceChildren(between);
+    let start2 = button("Start", () => this.actions.start(), "main");
+    start2.disabled = s.listening === "starting", this.screen.replaceChildren(make("section", "play", make("h1", "", s.song.title), ...lines.map((l) => make("p", "", l)), make(
+      "div",
+      "buttons",
+      s.screen === "finished" ? button("Play again", () => this.actions.playAgain(), "main") : s.problem === "cannotHearChords" ? null : s.problem ? start2 : s.paused ? button("Carry on", () => this.actions.resume(), "main") : s.screen === "roundOver" && s.rest === "tap" ? button("Next round", () => this.actions.nextRound(), "main") : button("Pause", () => this.actions.pause()),
+      s.canSkip && !s.paused && !s.problem && button("Skip this note", () => this.actions.skip()),
+      button("Songs", () => this.actions.leave())
+    )));
+  }
+  lines(s) {
+    if (!s.song) return [];
+    let next2 = s.marks.findIndex((m) => !m), start2 = s.song.notes[next2]?.start, due2 = s.song.notes.filter((n2, i) => n2.start === start2 && !s.marks[i]), last = s.marks.filter((m) => m).at(-1);
+    return [
+      `Round ${Math.max(1, s.roundNumber)}, ${speed(s.round)}`,
+      s.problem ? problemText(s.problem, s.listening === "starting") : s.paused ? pausedText(s.listening === "starting") : s.result ? `${s.result.score}%. ${nextRound(s.result.of, s.result.next)}` : due2.length ? `Play ${due2.map((n2) => `string ${n2.string}, ${n2.fret ? `fret ${n2.fret}` : "open"}`).join(" with ")}` : "",
+      s.result || s.paused ? "" : heardText(s.heard, due2.map((n2) => n2.pitch)),
+      last && !s.result ? `Last note: ${MARK[last.why]}` : ""
+    ].filter(Boolean);
+  }
+};
+
+// src/practice/views/index.ts
+var VIEWS = {
+  "Scrolling tab": (place, actions) => new TabView(place, actions),
+  "Words only": (place, actions) => new WordsView(place, actions)
+};
+
+// src/practice/page.ts
+var $ = (id) => document.getElementById(id), now = () => performance.now() / 1e3, audio = null;
+function pluck(pitch) {
+  if (!$("sound").checked) return;
+  audio ??= new AudioContext(), audio.resume();
+  let out = audio.createGain(), t = audio.currentTime, hz4 = 440 * 2 ** ((pitch - 69) / 12);
+  out.gain.setValueAtTime(0.16, t), out.gain.exponentialRampToValueAtTime(1e-3, t + 1.3), out.connect(audio.destination);
+  for (let [k, level] of [[1, 1], [2, 0.5], [3, 0.3], [4, 0.15]]) {
+    let o = audio.createOscillator(), g = audio.createGain();
+    o.frequency.value = hz4 * k, g.gain.value = level, o.connect(g).connect(out), o.start(t), o.stop(t + 1.3);
+  }
+}
+function startGame(place, { library: library2, openMicrophone: openMicrophone2, awake: awake2, debug: debug2, news, record }) {
+  let player = new Pretend(now, pluck), YOU = "You, with the microphone", loading = null, you = new MicrophoneEars(() => loading ??= fetch("listener_wasm.wasm").then(async (a) => {
+    if (!a.ok) throw new Error(`The listener didn't load: ${a.status}`);
+    return Listener.load(await a.arrayBuffer());
+  }).catch((e) => {
+    throw loading = null, Object.assign(new Error(String(e)), { name: "ListenerError" });
+  }), now, openMicrophone2), playing = you, ears = {
+    get chords() {
+      return playing.chords;
+    },
+    open: (hear, interrupted) => playing.open(hear, interrupted),
+    expect: (pitches) => playing.expect(pitches)
+  }, delay = new Delay({ read: () => localStorage.getItem("delay"), write: (t) => localStorage.setItem("delay", t) }), scorer = {
+    mark: (fact, round2) => simpleScorer.mark(fact, round2),
+    score(facts, song, round2) {
+      let late = facts.flatMap((f) => f.kind === "played" ? [Math.abs(f.lateBy * 1e3)] : []).sort((a, b) => a - b);
+      return round2.mode === "keepsTime" && ($("timing").textContent = `Last round: ${late.length} of ${song.notes.length} notes heard${late.length ? `, half of them within ${Math.round(late[late.length >> 1])} ms` : ""}. Allowing for a delay of ${Math.round(delay.seconds * 1e3)} ms.`), simpleScorer.score(facts, song, round2);
+    }
+  }, latest, stage = null, controller = new Controller({
+    ears,
+    scorer,
+    pacer: stepPacer,
+    now,
+    library: library2,
+    // Only the player with the microphone is recorded: pretend players' rounds aren't practice.
+    record: { round: (r) => {
+      playing === you && record?.round(r);
+    } },
+    // Pretend players have no delay to learn.
+    delay: { get seconds() {
+      return playing === you ? delay.seconds : 0;
+    }, learn: (late) => playing === you ? delay.learn(late) : 0 },
+    stayAwake: (heard) => awake2.update(heard, performance.now())
+  }, (s) => {
+    latest = s, stage?.show(s), news(s);
+  });
+  stage = new Stage(place, controller);
+  let SPEEDS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5], menu2 = $("speed");
+  menu2.append(new Option("Automatic", ""), new Option("Waits for you", "waits"), ...SPEEDS.map((s) => new Option(`${Math.round(s * 100)}%`, String(s)))), menu2.onchange = () => controller.setSpeed(menu2.value ? menu2.value === "waits" ? { mode: "waits" } : { mode: "keepsTime", speed: Number(menu2.value) } : null);
+  let RESTS = [["Keep going", "0"], ["Short break", "4"], ["Long break", "10"], ["Wait for me", "tap"]], rest = $("rest");
+  rest.append(...RESTS.map(([words, value]) => new Option(words, value))), rest.value = (() => {
+    try {
+      return localStorage.getItem("rest") ?? "4";
+    } catch {
+      return "4";
+    }
+  })(), rest.value || (rest.value = "4");
+  let useRest = () => controller.setRest(rest.value === "tap" ? "tap" : Number(rest.value));
+  rest.onchange = () => {
+    useRest();
+    try {
+      localStorage.setItem("rest", rest.value);
+    } catch {
+    }
+  }, useRest();
+  let pausedHere = !1;
+  $("gear").addEventListener("click", () => {
+    pausedHere = !!latest.song && !latest.paused && !latest.problem, pausedHere && controller.pause();
+  }), $("settings").addEventListener("close", () => {
+    pausedHere && controller.resume(), pausedHere = !1;
+  }), $("testing").hidden = !debug2;
+  let fill = (id, names, choose) => {
+    let menu3 = $(id);
+    menu3.replaceChildren(...names.map((n2) => new Option(n2))), menu3.onchange = () => choose(menu3.value);
+  };
+  return fill("view", Object.keys(VIEWS), (name2) => stage.use(VIEWS[name2])), fill("player", [YOU, ...Object.keys(PLAYERS)], (name2) => {
+    let before = playing;
+    name2 === YOU ? playing = you : (playing = player, player.player = name2), playing !== before && (controller.leave(), controller.pageHidden(), controller.pageShown());
+  }), stage.show(latest), stage.use(Object.values(VIEWS)[0]), (function frame() {
+    controller.tick(), player.play(latest), requestAnimationFrame(frame);
+  })(), controller;
+}
+
+// src/practice/songs.ts
+var BUILT_IN = [
+  "v=1&title=Jingle%20Bells%20chorus&for=guitar&tempo=110&beats=4&notes=2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
+  "v=1&title=Jingle%20Bells&for=guitar&tempo=110&beats=4&notes=4-0:1,2-0:1,3-2:1,3-0:1/4-0:3,4-0:0.5,4-0:0.5/4-0:1,2-0:1,3-2:1,3-0:1/4-2:4/4-2:1,2-1:1,2-0:1,3-2:1/4-4:4/2-3:1,2-3:1,2-1:1,3-2:1/2-0:4/4-0:1,2-0:1,3-2:1,3-0:1/4-0:4/4-0:1,2-0:1,3-2:1,3-0:1/4-2:3,4-2:1/4-2:1,2-1:1,2-0:1,3-2:1/2-3:1,2-3:1,2-3:1,2-3:1/1-0:1,2-3:1,2-1:1,3-2:1/3-0:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
+  "v=1&title=A%20minor%20pentatonic&for=guitar&tempo=80&beats=4&notes=6-5:1,6-8:1,5-5:1,5-7:1/4-5:1,4-7:1,3-5:1,3-7:1/2-5:1,2-8:1,1-5:1,1-8:1",
+  // The same as the link sent for the ukulele, so a copy saved from it is the same song.
+  "v=1&title=Jingle%20Bells%20ukulele&for=ukulele&tempo=90&beats=4&notes=2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
+  "v=1&title=First%20ukulele%20notes&for=ukulele&tempo=70&beats=4&notes=3-0:1,3-2:1,2-0:1,2-1:1/2-3:2,1-0:2"
+], WITH_CHORDS = [
+  "v=1&title=Chords%20and%20bass&for=guitar&tempo=70&beats=4&notes=6-0+5-2+4-2:2,5-0+4-2+3-2:2/6-0:4+1-0:1,1-3:1,2-0:1,1-0:1"
+];
+
+// src/shared/one-microphone.ts
+var OneMicrophone = class {
+  openDevice;
+  /** In the order they opened; the last one hears. */
+  holders = [];
+  device = null;
+  /** The device once it has opened. */
+  current = null;
+  stopped = !1;
+  hidden = !1;
+  /** Changes whenever the device is let go, so a let-go device's news is ignored. */
+  generation = 0;
+  constructor(openDevice = openMicrophone) {
+    this.openDevice = openDevice;
+  }
+  /** Has the same shape as `openMicrophone`, to be passed where it was. */
+  open = async (onSound, onInterrupted) => {
+    let holder = { sound: onSound, interrupted: onInterrupted };
+    this.current && this.stopped && this.letGo(), this.holders.push(holder);
+    let device;
+    try {
+      device = await this.wake();
+    } catch (e) {
+      throw this.drop(holder), e;
+    }
+    holder.interrupted(this.stopped);
+    let now2 = () => this.current ?? device;
+    return {
+      get rate() {
+        return now2().rate;
+      },
+      get settings() {
+        return now2().settings;
+      },
+      get label() {
+        return now2().label;
+      },
+      close: () => this.drop(holder)
+    };
+  };
+  pageHidden() {
+    this.hidden = !0, this.holders.length || this.letGo();
+  }
+  pageShown() {
+    this.hidden = !1;
+  }
+  wake() {
+    if (this.device) return this.device;
+    let generation = this.generation, mine = () => generation === this.generation;
+    this.stopped = !1;
+    let device = this.device = this.openDevice(
+      (sound) => {
+        mine() && this.holders.at(-1)?.sound(sound);
+      },
+      (now2) => {
+        if (mine()) {
+          this.stopped = now2;
+          for (let h of [...this.holders]) h.interrupted(now2);
+        }
+      }
+    );
+    return device.then((d) => {
+      mine() && (this.current = d);
+    }, () => {
+      mine() && (this.device = null);
+    }), device;
+  }
+  drop(holder) {
+    let at = this.holders.indexOf(holder);
+    at < 0 || (this.holders.splice(at, 1), this.hidden && !this.holders.length && this.letGo());
+  }
+  letGo() {
+    let { device, current } = this;
+    this.generation++, this.device = this.current = null, current ? current.close() : device?.then((d) => d.close(), () => {
+    });
+  }
+};
+
+// src/shared/settings.ts
+function addSettings(gear, sheet, looks, current, use2) {
+  let list = sheet.querySelector("fieldset");
+  for (let look2 of looks) {
+    let label = document.createElement("label"), choice = document.createElement("input");
+    choice.type = "radio", choice.name = "look", choice.value = look2, choice.checked = look2 === current, choice.onchange = () => use2(look2), label.append(choice, look2[0].toUpperCase() + look2.slice(1)), list.append(label);
+  }
+  gear.onclick = () => {
+    sheet.showModal(), list.querySelector("input:checked")?.focus();
+  }, sheet.onclick = (e) => {
+    e.target === sheet && sheet.close();
+  };
+}
+
+// src/shared/stay-awake.ts
+var StayAwake = class {
+  screen;
+  lock = null;
+  asking = !1;
+  until = -1 / 0;
+  askAgainAt = -1 / 0;
+  constructor(screen) {
+    this.screen = screen;
+  }
+  /** Call often. Browsers drop the lock when the page is hidden, so this also gets it back. */
+  update(heard, now2) {
+    if (heard && (this.until = now2 + 3e5), now2 >= this.until) {
+      let old = this.lock;
+      this.lock = null, old?.release().catch(() => {
+      });
+    } else !this.lock && !this.asking && now2 >= this.askAgainAt && this.ask(now2);
+  }
+  async ask(now2) {
+    if (this.screen) {
+      this.asking = !0;
+      try {
+        let lock = await this.screen.request("screen");
+        lock.addEventListener("release", () => {
+          this.lock === lock && (this.lock = null);
+        }), this.lock = lock;
+      } catch {
+        this.askAgainAt = now2 + 5e3;
+      }
+      this.asking = !1;
+    }
+  }
+};
+
+// src/shared/themes.ts
+var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Roboto Mono","Cascadia Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace', THEMES = {
+  headstock: {
+    back: "#0f141c",
+    panel: "#1d2833",
+    texture: "none",
+    film: "none",
+    shadow: "#000000",
+    ink: "#f2f5f8",
+    soft: "#aab5bf",
+    quiet: "#7d8894",
+    bright: "#f2f5f8",
+    core: "#f2f5f8",
+    line: "#c9d1d9",
+    faint: "#7d8894",
+    edge: "#4a5a69",
+    note: "#f5a94a",
+    sharp: "#ff6b63",
+    good: "#5fe08f",
+    ask: "#a9b8ff",
+    noteInk: "#2a1602",
+    goodInk: "#08240f",
+    accent: "#5fe08f",
+    play: "#f2f5f8",
+    focus: "#8fc7ff",
+    trim: "#7d8894",
+    trim2: "#aab5bf",
+    trim3: "#f5a94a",
+    strip: "none",
+    font: system,
+    smallFont: system,
+    letters: "none",
+    glow: "6px",
+    round: "14px",
+    pressRound: "999px"
+  },
+  console: {
+    back: "#000000",
+    panel: "#33200f",
+    texture: "none",
+    film: "none",
+    shadow: "#000000",
+    ink: "#ffb35c",
+    soft: "#d7a3cf",
+    quiet: "#7d8894",
+    bright: "#ffffff",
+    core: "#ffca80",
+    line: "#9490b8",
+    faint: "#6a6790",
+    edge: "#6f5038",
+    note: "#ff9500",
+    sharp: "#ff6f61",
+    good: "#35c466",
+    ask: "#9d95ff",
+    noteInk: "#000000",
+    goodInk: "#000000",
+    accent: "#ffb35c",
+    play: "#ffb35c",
+    focus: "#8fc7ff",
+    trim: "#b083b8",
+    trim2: "#ff8f66",
+    trim3: "#ff6600",
+    strip: "linear-gradient(90deg,var(--trim) 0 22%,#0000 22% 23%,var(--ask) 23% 55%,#0000 55% 56%,var(--trim2) 56% 80%,#0000 80% 81%,var(--note) 81%)",
+    font: '"Roboto Condensed","sans-serif-condensed","Avenir Next Condensed","Arial Narrow",sans-serif',
+    smallFont: system,
+    letters: "uppercase",
+    glow: "6px",
+    round: "14px",
+    pressRound: "999px"
+  },
+  terminal: {
+    back: "#150f07",
+    panel: "#2a1b08",
+    texture: "radial-gradient(75% 75%,#1a1208,#0d0904)",
+    film: "repeating-linear-gradient(#0000 0 2px,#0004 2px 3px)",
+    shadow: "#000000",
+    ink: "#ffbe66",
+    soft: "#d59a52",
+    quiet: "#d59a52",
+    bright: "#ffffff",
+    core: "#ffe08a",
+    line: "#c4832f",
+    faint: "#b0762d",
+    edge: "#80572a",
+    note: "#ffa51f",
+    sharp: "#ff7145",
+    good: "#45d07a",
+    ask: "#ffe3b0",
+    noteInk: "#1a1003",
+    goodInk: "#06230f",
+    accent: "#ffa92b",
+    play: "#ffa92b",
+    focus: "#fff0d4",
+    trim: "#c4832f",
+    trim2: "#ffbe66",
+    trim3: "#ffa51f",
+    strip: "none",
+    font: typewriter,
+    smallFont: typewriter,
+    letters: "none",
+    glow: "8px",
+    round: "7px",
+    pressRound: "2px"
+  },
+  neon: {
+    back: "#02060e",
+    panel: "#0a2231",
+    film: "none",
+    shadow: "#000000",
+    texture: "linear-gradient(#3d8fc42b 1px,#0000 1px) 50% 12px/29px 29px,linear-gradient(90deg,#3d8fc42b 1px,#0000 1px) 50% 0/29px 29px,radial-gradient(ellipse 90% 70%,#0a1c2e,#02060e)",
+    ink: "#e8f8ff",
+    soft: "#8cc9e2",
+    quiet: "#7d8894",
+    bright: "#ffffff",
+    core: "#ffd1a1",
+    line: "#6fcbe6",
+    faint: "#7398ad",
+    edge: "#5b93ab",
+    note: "#ff9a2e",
+    sharp: "#ff6d7c",
+    good: "#2fe58a",
+    ask: "#bda6ff",
+    noteInk: "#1d0d00",
+    goodInk: "#02180d",
+    accent: "#45d5f7",
+    play: "#45d5f7",
+    focus: "#8fc7ff",
+    trim: "#5b93ab",
+    trim2: "#8cc9e2",
+    trim3: "#45d5f7",
+    strip: "none",
+    font: system,
+    smallFont: system,
+    letters: "none",
+    glow: "6px",
+    round: "14px",
+    pressRound: "8px"
+  }
+};
+
+// src/shared/wear.ts
+function wear(name2, on = document.documentElement) {
+  for (let [what, value] of Object.entries(THEMES[name2])) on.style.setProperty(`--${what}`, value);
+}
+
+// src/tuner/controller.ts
+var WHY2 = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicrophone", NotFoundError: "noMicrophone" }, beginning = () => ({ requested: 0, done: [], phase: "tuning" }), checkBeginning = () => ({ requested: 0, done: [], phase: "checking" }), Controller2 = class {
+  parts;
+  publish;
+  choices;
+  choice;
+  progress = beginning();
+  mode = "tune";
+  heard = null;
+  news = null;
+  listening = "no";
+  problem = "notStarted";
+  /** Zero until the core has been started. */
+  rate = 0;
+  microphone;
+  constructor(parts, publish) {
+    this.parts = parts, this.publish = publish, this.choices = parts.instruments.flatMap((instrument) => instrument.heads.map((head) => ({ instrument, head }))), this.choice = this.find(parts.headName), parts.headName && this.choice.head.name !== parts.headName && this.choice.head.formerly?.includes(parts.headName) && parts.remember(this.choice.head.name), this.microphone = new Listening(
+      (interrupted) => parts.openMicrophone((s) => this.hear(s), interrupted),
+      (status, mic2, error) => {
+        status === "starting" ? this.listening = "starting" : status === "on" ? this.listenAt(mic2.rate) : status === "off" ? (this.listening = "no", this.heard = null) : (this.listening = "no", this.heard = null, this.problem = status === "interrupted" ? "microphoneStopped" : WHY2[error.name] ?? "microphoneFailed"), this.send();
+      }
+    ), this.send();
+  }
+  start() {
+    this.microphone.start();
+  }
+  /** Lets go of the microphone until the next `start`, as when a check ends. */
+  release() {
+    this.microphone.stop();
+  }
+  pageHidden() {
+    this.microphone.hide();
+  }
+  pageShown() {
+    this.microphone.see();
+  }
+  /** Generated sound instead of a microphone: call this, then `hear`. */
+  startWithoutMicrophone(rate) {
+    this.listenAt(rate), this.send();
+  }
+  startOver() {
+    this.rate && this.parts.core.startOver(), this.mode = "tune", this.progress = beginning(), this.heard = this.news = null, this.send();
+  }
+  /** Shows the check's start at once, so an earlier check's "finished" isn't reported again. */
+  startCheck() {
+    this.rate && this.parts.core.startCheck(), this.mode = "check", this.progress = checkBeginning(), this.heard = this.news = null, this.send();
+  }
+  chooseString(string) {
+    this.rate && this.parts.core.request(string), this.moveTo({ ...this.progress, requested: string }), this.send();
+  }
+  chooseHead(name2) {
+    let old = this.choice.instrument;
+    this.choice = this.find(name2), this.parts.remember(this.choice.head.name), this.choice.instrument !== old && (this.progress = this.mode === "check" ? checkBeginning() : beginning(), this.heard = this.news = null, this.rate && this.startCore(this.rate)), this.send();
+  }
+  hear(sound) {
+    if (this.listening !== "yes") return;
+    this.parts.recorder?.sound(sound);
+    let result = this.parts.core.push(sound);
+    if (!result) return;
+    let { state, progress } = result, old = this.progress, at = this.parts.now(), passed = progress.done.some((d, i) => d && !old.done[i]);
+    this.parts.stayAwake(state.kind !== "notSure" || passed), this.parts.recorder?.state(progress.requested, state), progress.requested !== old.requested && (this.moveTo(progress), progress.phase === "tuning" && (old.phase === "checking" ? this.news = { kind: "slipped", string: progress.requested, at } : old.phase === "tuning" && progress.done[old.requested] && (this.news = { kind: "inTune", string: old.requested, at }))), this.progress = progress, state.kind !== "notSure" && (this.heard = { reading: state, at }), this.send();
+  }
+  moveTo(progress) {
+    progress.requested !== this.progress.requested && (this.heard = this.news = null), this.progress = progress;
+  }
+  listenAt(rate) {
+    this.listening = "yes", this.problem = null, rate !== this.rate && this.startCore(rate), this.parts.stayAwake(!0);
+  }
+  startCore(rate) {
+    this.rate = rate, this.mode === "check" && (this.progress = checkBeginning(), this.heard = this.news = null), this.parts.core.start(this.choice.instrument, rate), this.parts.core.request(this.progress.requested), this.mode === "check" && this.parts.core.startCheck();
+  }
+  find(name2) {
+    return this.choices.find((c) => c.head.name === name2) ?? this.choices.find((c) => name2 !== null && c.head.formerly?.includes(name2)) ?? this.choices[0];
+  }
+  send() {
+    let now2 = this.parts.now(), { heard, news, progress } = this;
+    this.publish({
+      ...this.choice,
+      headNames: this.choices.map((c) => c.head.name),
+      progress,
+      heard: heard && { reading: heard.reading, msAgo: now2 - heard.at },
+      news: news && { kind: news.kind, string: news.string, msAgo: now2 - news.at },
+      listening: this.listening,
+      problem: this.problem,
+      canStartOver: progress.phase !== "tuning" || progress.done.includes(!0),
+      mode: this.mode
+    });
+  }
+};
+
+// src/tuner/core.ts
+var Core = class _Core {
+  wasm;
+  constructor(wasm) {
+    this.wasm = wasm;
+  }
+  static async load(bytes) {
+    let module = await WebAssembly.compile(bytes), instance = await WebAssembly.instantiate(module, {});
+    return new _Core(instance.exports);
+  }
+  start(instrument, rate) {
+    let json = new TextEncoder().encode(JSON.stringify(instrument)), at = this.wasm.input_ptr();
+    if (new Uint8Array(this.wasm.memory.buffer, at, json.length).set(json), !this.wasm.start(json.length, rate)) throw new Error("The instrument file could not be read");
+  }
+  request(string) {
+    this.wasm.request(string);
+  }
+  startOver() {
+    this.wasm.start_over();
+  }
+  startCheck() {
+    this.wasm.start_check();
+  }
+  push(sound) {
+    let at = this.wasm.input_ptr();
+    new Float32Array(this.wasm.memory.buffer, at, sound.length).set(sound);
+    let length = this.wasm.push(sound.length);
+    if (!length) return null;
+    let from = this.wasm.output_ptr(), bytes = new Uint8Array(this.wasm.memory.buffer, from, length);
+    return JSON.parse(new TextDecoder().decode(bytes));
+  }
+};
+
+// src/tuner/looks.ts
+var LOOKS = {
+  headstock: { theme: "headstock", view: "headstock" },
+  console: { theme: "console", view: "console" },
+  terminal: { theme: "terminal", view: "terminal" },
+  neon: { theme: "neon", view: "neon" },
+  text: { theme: "headstock", view: "text" }
+};
+
+// src/tuner/views/console.css
+var console_default = `/* Only when this view is the whole page (directly in its main). */
+body:has(>main>.console){padding:8px}
+.console{--rail:16px;--gap:4px;
+flex:1;width:100%;max-width:36em;display:flex;flex-direction:column;gap:var(--gap);color:var(--ink);text-transform:var(--letters);line-height:1.15;
+font-family:var(--font);font-weight:600;font-stretch:condensed}
+.console p{margin:0}.console i{display:block}
+
+/* Frame: an elbow is a box with two thick borders and one round corner. */
+.console header,.console section,.console footer{position:relative;padding-left:calc(var(--rail) + 6px)}
+.elbow{position:absolute;left:0;top:0;width:44px;height:26px;color:var(--trim);border:0 solid;border-width:14px 0 0 var(--rail);border-top-left-radius:24px}
+.elbow.low{top:auto;bottom:0;border-width:0 0 14px var(--rail);border-radius:0 0 0 24px}
+.title,.bars,.order,.choice{display:flex;gap:var(--gap)}
+.title{height:18px;align-items:center;padding-left:28px;margin-bottom:8px}.title .elbow{height:30px;border-top-width:18px}
+.count{color:var(--ask);font-size:17px;white-space:nowrap;padding:0 4px}
+.bar{flex:1;height:100%;background:var(--trim);border-radius:0 9px 9px 0}
+.choice{height:38px;margin-bottom:8px}.cap{width:18px;background:var(--note);border-radius:19px 0 0 19px}.block{width:7px;background:var(--note)}
+.console #instrument{flex:1;min-width:0;height:100%;border:0;border-radius:0;background:var(--panel);color:var(--note);font:inherit;font-size:clamp(14.5px,4.1vw,22px);text-transform:inherit;padding:0 8px;align-items:center;white-space:nowrap}
+.string{background:var(--panel);font-size:13px;padding:0 7px;text-align:right;display:grid;align-content:center;white-space:nowrap}
+header .bars{height:8px;padding-left:22%}header .bars i:nth-child(1){flex:3;background:var(--ask)}header .bars i:nth-child(2){flex:5;background:var(--ink)}header .bars i:nth-child(3){width:14px;background:var(--trim2)}
+header>.elbow.low{top:34px;width:calc(22% + 13px);height:auto;color:var(--trim2);border-bottom-width:8px}
+.console section{flex:1;display:flex;flex-direction:column}
+section>.elbow{color:var(--trim2);height:54px;border-top-width:9px}
+.rail{position:absolute;left:0;top:58px;bottom:0;width:var(--rail);background:var(--trim)}
+.order{min-height:20px;padding-left:26px;align-items:start}.order i{height:9px;background:var(--trim3);flex:1;min-width:8px}.order i:last-child{flex:0 0 14px}
+#advice{font-size:16px;line-height:1;padding:0 3px;text-align:center;transition:opacity .15s}#advice.long{font-size:13.5px}#advice:empty{display:none}#advice.faded{opacity:.65;transition:opacity .9s}
+.console footer{padding:0 24px 0 calc(var(--rail) + 8px)}
+footer .elbow{color:var(--note);width:34px;height:38px;border-width:10px 0 0 var(--rail);border-radius:0}
+footer .elbow.right{left:auto;right:0;width:34px;border-width:10px var(--rail) 0 0;border-top-right-radius:20px}
+footer .elbow.low{color:var(--trim2);top:42px;height:auto;border-width:0 0 10px var(--rail);border-radius:0 0 0 20px}
+footer .elbow.low.right{border-width:0 var(--rail) 10px 0;border-radius:0 0 20px 0}
+footer .bars{height:10px;padding:0 14px}footer .bars i{flex:3;background:var(--ink)}footer .bars i:nth-child(2){background:var(--ask)}footer .bars i:nth-child(3){flex:2;background:var(--trim)}footer .bars i:nth-child(4){background:linear-gradient(var(--trim) 35%,var(--back) 35% 55%,color-mix(in srgb,var(--trim2) 85%,var(--back)) 55%)}
+footer .bar{height:10px;border-radius:0;margin:0 14px}
+.console #caption{min-height:44px;max-width:none;margin:5px 0;display:grid;place-content:center;font-size:19px;color:var(--ink)}.console #caption.long{font-size:14.5px}
+.buttons{display:flex;justify-content:center;gap:14px;height:40px;margin-bottom:7px}
+/* In a check the menu is hidden and the bar fills its place. Its only button is Try again, when that can help. */
+.choice:has(#instrument[hidden]) .block{flex:1}.buttons:not(:has(button:not([hidden]))){display:none}
+.console button{font:inherit;font-size:18px;white-space:nowrap;text-transform:inherit;color:var(--noteInk);border:0;padding:0 1.2em;background:var(--ask)}.console #start{position:relative;background:var(--accent);font-weight:600;padding:0 1.2em}.console #start::before{content:'';position:absolute;inset:1px -5px;border:solid var(--accent);border-width:0 2px;border-radius:inherit}
+
+/* One unit of the drawing is --u. The neck's right edge is 200 of them from the left, and the meter gets what is left. */
+.stage{flex:1 1 0;min-height:330px;container-type:size;position:relative}
+#picture,.gauge{--u:min(100cqh / 532,70cqw / 288);--left:max(0px,min((100cqw - 288 * var(--u)) / 2,100cqw - 200 * var(--u) - 220px));position:absolute;bottom:0}
+#picture{left:var(--left);width:calc(288 * var(--u));height:calc(532 * var(--u));overflow:visible;clip-path:inset(-30px -30px 0);touch-action:manipulation;max-width:none}
+
+/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */
+@property --now{syntax:'<color>';inherits:true;initial-value:transparent}
+@property --shine{syntax:'<length>';inherits:true;initial-value:0px}
+#picture,.gauge{--now:var(--note);--shine:0px;transition:--now .9s ease-out,--shine .9s ease-out}
+#picture.live,.gauge.live{--shine:var(--glow);transition:--now .15s,--shine .15s}
+#picture.live.sharp,.gauge.live.sharp{--now:var(--sharp)}#picture.live.inTune,.gauge.live.inTune,#picture.live.inTune .done.chosen{--now:var(--good)}#picture.checkPeg,.gauge.checkPeg{--now:var(--ask);--shine:var(--glow)}
+
+#picture path,#picture rect,#picture circle{fill:none;stroke-linecap:round;stroke-linejoin:round}
+#picture .outline{stroke:var(--line);stroke-width:3}#picture rect.outline{fill:var(--back)}.fret{stroke:var(--faint);stroke-width:2.5}
+#picture .inset{stroke:var(--edge);stroke-width:15}#picture .inset.cover{stroke:var(--back);stroke-width:12.5}.guide{stroke:var(--edge);stroke-width:1.2}
+.post{stroke:var(--faint);stroke-width:2}#picture .string{stroke:var(--faint);stroke-width:2}
+#picture .touch{stroke:transparent;stroke-width:13;stroke-linecap:butt;cursor:pointer}
+#picture .string.chosen{stroke:var(--now);stroke-width:3;transition:stroke-width .9s}#picture.live .string.chosen{stroke-width:5.5;transition:stroke-width .15s}
+.post.chosen{stroke:var(--now)}#picture .post.chosen .inner{fill:var(--now)}
+.string.chosen,.post.chosen,.peg.chosen{filter:drop-shadow(0 0 var(--shine) var(--now)) drop-shadow(0 0 calc(var(--shine) / 2) var(--now))}
+#picture .core{stroke:transparent;stroke-width:1.8;transition:stroke .9s}#picture.live .core.chosen{stroke:color-mix(in srgb,var(--now) 50%,var(--bright));transition:stroke .15s}
+.buzz{stroke:var(--now);stroke-width:1.2;opacity:0;transition:opacity .9s}.live .buzz.chosen{opacity:.75;transition:opacity .15s;animation:buzz .5s ease-in-out infinite alternate}@keyframes buzz{from{opacity:.4}to{opacity:.9}}
+.peg{cursor:pointer;outline:none;--peg:color-mix(in srgb,var(--ink) 80%,var(--soft))}.peg text{font-size:19px;fill:var(--peg)}
+#picture .knob{fill:color-mix(in srgb,var(--edge),var(--back))}#picture :is(.knob,.shaft){stroke:color-mix(in srgb,var(--edge) 73%,var(--peg));stroke-width:2.5}
+#picture .ring{fill:transparent;stroke:transparent;stroke-width:2.5}#picture .tick{display:none;stroke:var(--goodInk);stroke-width:2.5}
+#picture .peg.chosen .knob{stroke:var(--now);fill:color-mix(in srgb,var(--now) 22%,var(--back));transition:fill .9s}.peg.chosen .shaft{stroke:var(--now)!important}.peg.chosen text{fill:var(--now);transition:fill .9s}
+/* Finished: green, with a tick. */
+#picture .post.done .inner{fill:color-mix(in srgb,var(--good) 55%,var(--back));stroke:var(--good)}#picture .peg.done .knob{fill:var(--good);stroke:color-mix(in srgb,var(--good) 80%,var(--bright))}#picture .peg.done .shaft{stroke:var(--good)!important}
+.peg.done{filter:drop-shadow(0 0 calc(var(--glow) * .83) color-mix(in srgb,var(--good) 80%,var(--back)))}#picture .peg.done text{fill:var(--goodInk);transform:translateX(6px)}#picture .peg.done .tick{display:inline}
+#picture:not(.live,.checkPeg) .done.chosen{--now:var(--good)}
+/* Sounding: the peg fills and gets a ring. */
+#picture.live .peg.chosen .knob,#picture.checkPeg .peg.chosen .knob{fill:var(--now);stroke:color-mix(in srgb,var(--now) 65%,var(--bright));transition:fill .15s}#picture.live .peg.chosen text,#picture.checkPeg .peg.chosen text{fill:var(--noteInk);transition:fill .15s}
+#picture.live.inTune .peg.done.chosen text{fill:var(--goodInk);transition:none}
+#picture .peg.chosen .ring{transition:stroke .9s}#picture.live .peg.chosen .ring,#picture.checkPeg .peg.chosen .ring{stroke:var(--now);transition:stroke .15s}
+#picture .peg.suspected .ring{stroke:var(--bright);stroke-dasharray:5 5}#picture .string.suspected{stroke:var(--bright);stroke-width:3;stroke-dasharray:7 6}
+#picture .peg:focus-visible .ring{stroke:color-mix(in srgb,var(--focus) 45%,var(--bright));stroke-width:4}
+
+.gauge{left:calc(var(--left) + 200 * var(--u) + 10px);right:2px;max-width:300px;display:grid;gap:4px;font-size:13px}
+.gauge{overflow-x:clip}.gauge p{white-space:nowrap}
+.name{display:flex;gap:6px;color:var(--trim2);font-size:14px}.name i{flex:1;background:var(--trim2)}
+.status{background:var(--panel);color:var(--now);padding:3px 6px;font-size:14px}
+.stripe{display:flex;gap:3px;height:4px}.stripe i{flex:3;background:var(--trim2)}.stripe i:nth-child(2){flex:1;background:var(--trim)}.stripe i:nth-child(3){flex:4;background:var(--trim3)}
+.scale{position:relative;height:13px;font-size:12px;margin:0 12px}.scale span{position:absolute;transform:translateX(-50%)}
+.track{position:relative;height:42px;display:flex;margin:0 12px}
+.light{flex:1;margin:0 1px;display:grid!important;align-content:space-between;--lamp:var(--ink)}.light:nth-child(-n+4),.light:nth-child(n+17):nth-child(-n+20){--lamp:var(--trim3)}
+.light::before,.light::after{content:'';height:14px;border:1px solid var(--edge);transition:background .9s,border-color .9s,box-shadow .9s}
+.lit::before,.lit::after{background:color-mix(in srgb,var(--lamp) 45%,var(--back));border-color:transparent}
+.live .lit::before,.live .lit::after{background:var(--lamp);box-shadow:0 0 calc(var(--glow) * .83) var(--lamp);transition-duration:.15s}.gauge.inTune .light.lit{--lamp:var(--good)}
+.track::before{content:'';position:absolute;left:0;right:0;top:19px;height:4px;background:var(--edge)}
+.zero{position:absolute;left:50%;top:-1px;bottom:-1px;width:6px;margin-left:-3px;background:var(--trim2);outline:2px solid var(--back)}
+.needle{position:absolute;inset:0;transition:transform .12s linear}.needle i{position:absolute;left:50%;top:-2px;bottom:-5px;width:2px;margin-left:-1px;background:var(--now)}
+.needle i::after{content:'';position:absolute;left:-5px;top:17px;width:12px;height:12px;background:var(--now);outline:2px solid var(--back);box-shadow:0 0 var(--shine) var(--now)}
+.gauge:not(.read) .needle{display:none}
+.value{position:relative;left:clamp(36px,12px + (100% - 24px) * var(--at),100% - 36px);width:max-content;height:16px;transform:translateX(-50%);color:var(--now);font-size:15px;line-height:16px}
+.numbers{display:grid;gap:2px;border-left:6px solid var(--edge)}.numbers p{background:var(--panel);padding:2px 6px}
+@container (max-height:350px){.gauge{gap:2px}.stripe{display:none}}
+@supports (appearance:base-select){.console #instrument::picker(select){background:var(--back);border:2px solid var(--note);border-radius:0 var(--round) var(--round) 0}
+.console #instrument option{border-color:var(--edge);color:var(--ink);font-size:17px}.console #instrument option::checkmark{color:var(--note)}}
+@media (prefers-reduced-motion:reduce){.buzz,.live .buzz.chosen{animation:none}.needle{transition:none}}
+
+/* A phone on its side: the drawing and meter fill the height on the left, and the rest of the frame sits beside them. */
+@media (orientation:landscape) and (max-height:600px){
+.console{min-height:0;max-width:60em;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);gap:var(--gap) 10px}
+.console section{grid-area:1/1/3;min-height:0}.console header{grid-area:1/2}.console footer{grid-area:2/2;align-self:end}
+.stage{min-height:0}
+/* On the tuner page, room under the buttons for the note about sound. */
+body:has(>main>.console) .console footer{margin-bottom:30px}
+}
+`;
+
+// src/tuner/views/problem-text.ts
+var ANDROID = "On Android, also check that your browser has the microphone permission in your device's Settings.";
+function problemText2(problem, pluck2, checking = !1) {
+  switch (problem) {
+    case "notStarted":
+      return checking ? "Getting the microphone ready\u2026" : `Tap Start tuning. ${pluck2}.`;
+    case "microphoneBlocked":
+      return checking ? `The microphone is blocked. Allow it for this site, then tap Try again. ${ANDROID}` : `The microphone is blocked. Allow it for this site, then try again. ${ANDROID}`;
+    case "microphoneStopped":
+      return checking ? "The microphone stopped. Another app may be using it. Tap Try again." : "The microphone stopped. Another app may be using it. Tap Start tuning to try again.";
+    case "noMicrophone":
+      return "This browser can't use the microphone. Try opening this page in Chrome.";
+    case "microphoneFailed":
+      return checking ? "The microphone didn't start. Close other apps that use it, then tap Try again." : "The microphone didn't start. Close other apps that use it, then try again.";
+  }
+}
+var canTryAgain = (problem) => problem === "microphoneBlocked" || problem === "microphoneStopped" || problem === "microphoneFailed";
+
+// src/tuner/views/controls.ts
+var Controls = class {
+  menu = document.createElement("select");
+  start = document.createElement("button");
+  again = document.createElement("button");
+  names = "";
+  constructor(actions) {
+    this.menu.id = "instrument", this.menu.setAttribute("aria-label", "Instrument"), this.start.id = "start", this.start.textContent = "Start tuning", this.again.id = "again", this.again.textContent = "Start over", this.menu.onchange = () => actions.chooseHead(this.menu.value), this.start.onclick = () => actions.start(), this.again.onclick = () => actions.startOver();
+  }
+  show(s) {
+    this.names !== s.headNames.join() && (this.names = s.headNames.join(), this.menu.replaceChildren(...s.headNames.map((n2) => new Option(n2)))), this.menu.value !== s.head.name && (this.menu.value = s.head.name);
+    let checking = s.mode === "check";
+    this.menu.hidden = checking, this.start.textContent = checking ? "Try again" : "Start tuning", this.start.hidden = checking ? !canTryAgain(s.problem) : s.listening === "yes", this.start.disabled = s.listening === "starting", this.again.hidden = checking || !s.canStartOver;
+  }
+};
+function chooseByTouch(picture2, actions) {
+  let pick = (e) => {
+    let s = e.target.closest("[data-string]")?.dataset.string;
+    s !== void 0 && actions.chooseString(Number(s));
+  };
+  picture2.addEventListener("click", pick), picture2.addEventListener("keydown", (e) => {
+    (e.key === "Enter" || e.key === " ") && (e.preventDefault(), pick(e));
+  });
+}
+
+// src/shared/instrument-drawing.ts
+var OUTLINES = {
+  open: "M130 300C129 282 122 271 112 262Q109 259 109 255L99 59Q99 52 106 52C142 49 152 33 180 33C208 33 218 49 254 52Q261 52 261 59L251 255Q251 259 248 262C238 271 231 282 230 300",
+  crown: "M130 300C130 268 106 262 105 240L98 62Q98 54 108 54C140 54 160 46 172 37Q180 32 188 37C200 46 220 54 252 54Q262 54 262 62L255 240C254 262 230 268 230 300",
+  inline: "M130 300C130 278 104 278 112 256L187 47C198 8 258 6 264 50C267 80 238 84 236 108C234 146 258 190 257 226C256 250 230 256 230 300"
+}, NECK_EDGES = "M130 300L124 560M230 300L236 560", NECK = "M130 300L124 560H236L230 300Z", halfNeck = (y) => 50 + 6 * (y - 300) / 260, FRETS = [352, 402, 449, 494, 536], DOT = { x: 180, y: 515 }, fretLine = (y, dy = 0) => {
+  let w = halfNeck(y);
+  return `M${180 - w} ${y + dy}H${180 + w}`;
+}, FRET_LINES = FRETS.map((y) => fretLine(y)).join(""), nutBox = (thick, spare = 2) => `x="${180 - 100 / 2 - spare}" y="${300 - thick / 2}" width="${100 + 2 * spare}" height="${thick}"`;
+function layout(strings, head) {
+  let n2 = strings;
+  return Array.from({ length: n2 }, (_, i) => {
+    let nutX = 138 + 84 * i / (n2 - 1), endX = 133 + 94 * i / (n2 - 1);
+    if (head.shape === "inline") {
+      let postX2 = 143 + 69 * i / (n2 - 1), postY2 = 238 - 192 * i / (n2 - 1);
+      return { postX: postX2, postY: postY2, postRadius: 8, stringX: postX2, pegX: postX2 - 49, pegY: postY2 - 17.6, pegAngle: 19.8, nutX, endX, side: "left" };
+    }
+    let left = head.left.includes(i), side = left ? head.left : head.right, up = side.indexOf(i), open = head.shape === "open", postX = open ? 134 - up : 126 + 4 * up, pegX = open ? 82 - 2.7 * up : 74, postY = open ? 232 - 63 * up : 205 - 95 * up, mirror = (x) => left ? x : 360 - x;
+    return { postX: mirror(postX), postY, postRadius: 11, stringX: mirror(postX + (open ? 6 : 0)), pegX: mirror(pegX), pegY: postY, pegAngle: left ? 0 : 180, nutX, endX, side: left ? "left" : "right" };
+  });
+}
+var stringLine = (p) => `M${p.stringX} ${p.postY}L${p.nutX} 300L${p.endX} 560`, headParts = (strings, head) => ({ outline: OUTLINES[head.shape], places: layout(strings, head) });
+
+// src/tuner/views/headstock-picture.ts
+function needle(cents) {
+  return Math.sign(cents) * Math.sqrt(Math.min(Math.abs(cents), 100) / 100);
+}
+function picture(state) {
+  let nothing = { look: "listening", needle: null, cents: null, turn: null, suspected: null };
+  switch (state.kind) {
+    case "notSure":
+      return nothing;
+    // No needle or cents: any of them would hint at a direction.
+    case "notMoving":
+      return { ...nothing, look: "checkPeg" };
+    case "inTune":
+      return { ...nothing, look: "inTune", needle: needle(state.cents), cents: state.cents };
+    case "offPitch":
+      return {
+        look: state.direction === "tighten" ? "flat" : "sharp",
+        needle: needle(state.cents),
+        cents: state.cents,
+        turn: state.direction,
+        suspected: state.soundsLike
+      };
+  }
+}
+var NAMES2 = ["C", "C\u266F", "D", "D\u266F", "E", "F", "F\u266F", "G", "G\u266F", "A", "A\u266F", "B"];
+function noteName(hz4) {
+  let n2 = Math.round(69 + 12 * Math.log2(hz4 / 440));
+  return [NAMES2[n2 % 12], Math.floor(n2 / 12) - 1];
+}
+var heardHz = (target, cents) => target * 2 ** (cents / 1200), stringNumber = (instrument, i) => instrument.strings.length - i;
+
+// src/tuner/views/shown.ts
+var GAP_MS = 250;
+function shown(heard) {
+  return heard ? heard.reading.kind === "notMoving" ? { last: null, live: !1, checkPeg: !0, secondsAgo: 0 } : { last: picture(heard.reading), live: heard.msAgo < GAP_MS, checkPeg: !1, secondsAgo: Math.floor(heard.msAgo / 1e3) } : { last: null, live: !1, checkPeg: !1, secondsAgo: 0 };
+}
+
+// src/tuner/views/words.ts
+var NEWS_MS = 2500;
+function instructions(s, shown2, sounding) {
+  let { instrument, progress, problem, news } = s, name2 = (i, start2 = !1) => {
+    let n2 = instrument.strings[i].name;
+    return start2 ? n2[0].toUpperCase() + n2.slice(1) : n2;
+  }, p = shown2.last, wanted = name2(progress.requested), pluck2 = `Pluck string ${stringNumber(instrument, progress.requested)}, ${wanted}`, advice = p?.suspected != null ? `If it is the ${wanted} string, ${p.turn} it slowly` : p?.turn ? `${p.turn === "tighten" ? "Tighten" : "Loosen"} the peg` : "";
+  return {
+    advice: progress.phase === "checking" ? "" : advice,
+    caption: problem ? problemText2(problem, pluck2, s.mode === "check") : progress.phase === "checking" ? "Final check: play each string once" : shown2.checkPeg ? `The pitch isn't changing. Are you turning the ${wanted} peg?` : p?.suspected != null ? `Is that the ${wanted} string? It sounds like ${name2(p.suspected)}.` : shown2.live ? sounding : progress.phase === "finished" ? "All in tune. Ready to play!" : news && news.msAgo < NEWS_MS ? news.kind === "slipped" ? `${name2(news.string, !0)} is a little off. Pluck it again.` : `${name2(news.string, !0)} is in tune. Next: ${wanted}` : pluck2
+  };
+}
+var centsText = (cents) => `${cents > 0 ? "+" : "\u2212"}${Math.abs(cents).toFixed(0)}\xA2`, readingText = (p) => p.look === "inTune" ? "IN TUNE \u2713" : `${p.look === "flat" ? "FLAT" : "SHARP"} \u2022 ${centsText(p.cents).replace("\xA2", " cents")}`, agoText = (seconds) => seconds < 1 ? "just now" : seconds < 60 ? `${seconds}s ago` : "a while ago";
+function say(e, text2) {
+  e.textContent !== text2 && (e.textContent = text2);
+}
+
+// src/tuner/views/console-view.ts
+var END_CENTS = 50, LIGHTS = 20, CROP = { x: 36, y: 8, width: 288, height: 532 }, twoDigits = (n2) => String(n2).padStart(2, "0"), hz = (n2) => `${n2.toFixed(1)} Hz`, ConsoleView = class {
+  svg;
+  gauge;
+  controls;
+  find;
+  // What is drawn now, so only changes are redrawn. Never used to decide anything.
+  head = null;
+  constructor(place, actions) {
+    this.controls = new Controls(actions);
+    let label = (cents, text2 = String(cents).replace("-", "\u2212")) => `<span style="left:${50 + cents}%">${text2}</span>`;
+    place.innerHTML = `<style>${console_default}</style><div class="console">
+      <header>
+        <div class="title"><i class="elbow"></i><p class="count"></p><i class="bar"></i></div>
+        <div class="choice"><i class="cap"></i><i class="block"></i><div class="string"><p class="which"></p><p class="note"></p></div></div>
+        <div class="bars"><i></i><i></i><i></i></div><i class="elbow low"></i>
+      </header>
+      <section>
+        <i class="elbow"></i><i class="rail"></i>
+        <div class="order"><i></i><p id="advice"></p><i></i></div>
+        <div class="stage"><svg id="picture" role="group" aria-label="Tuning head" viewBox="${CROP.x} ${CROP.y} ${CROP.width} ${CROP.height}"></svg>
+          <div role="group" aria-label="Pitch deviation">
+            <div class="name"><span>Pitch deviation</span><i></i></div>
+            <p class="status"></p><div class="stripe"><i></i><i></i><i></i><i></i></div>
+            <div class="scale">${label(-50)}${label(-25)}${label(0, "[0]")}${label(25, "+25")}${label(50, "+50")}</div>
+            <div class="track">${'<i class="light"></i>'.repeat(LIGHTS)}<i class="zero"></i><div class="needle"><i></i></div></div>
+            <p class="value"></p>
+            <div class="numbers"><p class="heard"></p><p class="target"></p></div>
+          </div></div>
+      </section>
+      <footer>
+        <i class="elbow"></i><i class="elbow right"></i><div class="bars"><i></i><i></i><i></i><i></i></div>
+        <p id="caption" role="status"></p><div class="buttons"></div>
+        <i class="elbow low"></i><i class="elbow low right"></i><i class="bar"></i>
+      </footer></div>`, this.find = (css) => place.querySelector(css), this.svg = place.querySelector("svg"), this.gauge = this.find('[aria-label="Pitch deviation"]'), this.find(".cap").after(this.controls.menu), this.find(".buttons").append(this.controls.start, this.controls.again), chooseByTouch(this.svg, actions);
+  }
+  show(s) {
+    let { instrument, progress } = s, now2 = shown(s.heard), string = progress.requested, target = instrument.strings[string];
+    this.controls.show(s), s.head !== this.head && this.draw(instrument, s.head), this.mark("chosen", (i) => i === string), this.mark("done", (i) => progress.done[i] ?? !1), this.mark("suspected", (i) => i === now2.last?.suspected), this.svg.querySelectorAll(".peg").forEach((e, i) => e.setAttribute("aria-pressed", String(i === string)));
+    let look2 = `${now2.checkPeg ? "checkPeg" : now2.last?.look ?? "listening"} ${now2.live ? "live" : ""}`;
+    this.svg.setAttribute("class", look2), this.gauge.className = `gauge here ${now2.last ? "read" : ""} ${look2}`;
+    let number = stringNumber(instrument, string), { advice, caption } = instructions(s, now2, `String ${number}, ${target.name}`);
+    say(this.find(".count"), `${instrument.name} // ${progress.done.filter(Boolean).length} of ${instrument.strings.length} in tune`), say(this.find(".which"), `String ${twoDigits(number)}`), say(this.find(".note"), `Note ${noteName(target.hz).join("")}`), say(this.find("#advice"), advice), this.find("#advice").classList.toggle("faded", !now2.live), this.find("#advice").classList.toggle("long", advice.length > 20), say(this.find("#caption"), caption), this.find("#caption").classList.toggle("long", caption.length > 60), say(this.find(".target"), `Target ${hz(target.hz)}`), this.meter(now2, s.listening, target.hz);
+  }
+  meter({ last: p, live, checkPeg, secondsAgo }, listening, target) {
+    say(this.find(".status"), checkPeg ? "Check the peg" : p ? live ? readingText(p) : `Last heard ${agoText(secondsAgo)}` : { yes: "Listening\u2026", starting: "Starting\u2026", no: "Not listening" }[listening]), say(this.find(".heard"), `Heard ${p ? hz(heardHz(target, p.cents)) : "\u2014"}`);
+    let cents = p?.cents ?? 0, at = Math.max(-END_CENTS, Math.min(END_CENTS, cents)), text2 = centsText(cents);
+    say(this.find(".value"), p ? cents < -END_CENTS ? `\u25C0 [${text2}]` : cents > END_CENTS ? `[${text2}] \u25B6` : `[${text2}]` : ""), this.gauge.style.setProperty("--at", String(0.5 + at / 100)), this.find(".needle").style.transform = `translateX(${at}%)`, this.gauge.querySelectorAll(".light").forEach((e, i) => {
+      let fromEnd = cents < 0 ? i : LIGHTS - 1 - i, reached = Math.max(1, Math.floor((END_CENTS - Math.abs(at)) / 5));
+      e.classList.toggle("lit", !!p && (p.look === "inTune" || fromEnd < reached));
+    });
+  }
+  mark(css, test) {
+    this.svg.querySelectorAll("[data-string]").forEach((e) => e.classList.toggle(css, test(Number(e.dataset.string))));
+  }
+  /** Draws everything once. Later changes only alter it, so they can be animated. */
+  draw(instrument, head) {
+    this.head = head;
+    let places2 = layout(instrument.strings.length, head), outline = OUTLINES[head.shape], each = (make3) => places2.map(make3).join("");
+    this.svg.innerHTML = `
+      <clipPath id="inside"><path d="${outline}"/></clipPath>
+      <g clip-path="url(#inside)"><path class="inset" d="${outline}"/><path class="inset cover" d="${outline}"/></g>
+      <path class="guide" d="M${180} ${CROP.y}V${560}${each((p) => {
+      let r = p.postRadius + 9;
+      return `M${p.postX - r} ${p.postY}h${2 * r}M${p.postX} ${p.postY - r}v${2 * r}`;
+    })}"/>
+      <path class="fret" d="${FRET_LINES}"/>
+      <path class="outline" d="${outline}${NECK_EDGES}"/>
+      <rect class="outline" ${nutBox(10)} rx="3"/>
+      ${each((p, i) => `<g class="post" data-string="${i}"><circle cx="${p.postX}" cy="${p.postY}" r="${p.postRadius + 2}"/><circle class="inner" cx="${p.postX}" cy="${p.postY}" r="${p.postRadius * 0.5}"/></g>`)}
+      ${each((p, i) => `<path data-string="${i}" class="string" d="${stringLine(p)}"/>`)}
+      ${each((p, i) => `<path data-string="${i}" class="core" d="${stringLine(p)}"/>`)}
+      ${each((p, i) => `<path data-string="${i}" class="buzz" d="${buzz(p)}"/>`)}
+      ${each((p, i) => `<path data-string="${i}" class="touch" d="${stringLine(p)}"/>`)}
+      ${each((p, i) => peg(p, stringNumber(instrument, i), instrument.strings[i].name, i, head.shape === "inline"))}`;
+  }
+};
+function buzz(p) {
+  let run = (x1, y1, x2, y2, t) => {
+    let length = Math.hypot(x2 - x1, y2 - y1), dx = (x2 - x1) / length, dy = (y2 - y1) / length;
+    return [4, 7, 10, 7, 4].map((half, n2) => {
+      let along = length * t + (n2 - 2) * 4, x = x1 + dx * along, y = y1 + dy * along;
+      return `M${(x - dy * half).toFixed(1)} ${(y + dx * half).toFixed(1)}L${(x + dy * half).toFixed(1)} ${(y - dx * half).toFixed(1)}`;
+    }).join("");
+  };
+  return run(p.stringX, p.postY, p.nutX, 300, 0.5) + run(p.nutX, 300, p.endX, 560, 0.3) + run(p.nutX, 300, p.endX, 560, 0.67);
+}
+function peg(p, number, name2, i, crowded) {
+  let x = p.pegX + (p.side === "right" ? 5 : -5), y = p.pegY;
+  return `<g data-string="${i}" class="peg" role="button" tabindex="0" aria-label="String ${number}, ${name2}">
+    <circle class="ring" cx="${x}" cy="${y}" r="${crowded ? 23 : 29}"/>
+    <g transform="translate(${p.pegX} ${y}) rotate(${p.pegAngle}) scale(1 ${crowded ? 0.8 : 1})">
+      <path class="shaft" d="M14 -7H19V7H14M19 -5H25M19 5H25"/>
+      <path class="knob" d="M-12 -19H5Q9 -19 10.5 -15L14.5 -6V6L10.5 15Q9 19 5 19H-12Q-25 12 -25 0Q-25 -12 -12 -19Z"/></g>
+    <path class="tick" d="M${x - 16} ${y + 0.5}l3.5 4l6 -9"/>
+    <text x="${x}" y="${y + 6.5}" text-anchor="middle">${twoDigits(number)}</text></g>`;
+}
+
+// src/tuner/views/headstock.css
+var headstock_default = `/* Upright, the parts sit straight in the page's column. Its type and buttons are its own, so it looks the same on any page. */
+.headstock{display:contents;font:16px var(--smallFont)}
+.headstock #caption{min-height:2.8em;margin:8px 0;font-size:1.2em;font-weight:600;text-align:center;max-width:24em;text-wrap:balance}
+.headstock button{font:inherit;color:var(--ink);background:var(--panel);border:1.5px solid var(--edge);border-radius:var(--pressRound);padding:.6em 1.2em}
+.headstock button:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.headstock #start{background:var(--accent);border-color:var(--accent);color:var(--goodInk);font-weight:650;padding:.8em 2em}.headstock #start:disabled{opacity:.6}
+#picture{flex:1 1 0;min-height:360px;width:100%;max-width:30em;margin-top:6px;touch-action:manipulation}
+#advice{min-height:1.4em;margin:12px 0 0;color:color-mix(in srgb,var(--bright) 35%,var(--soft));text-align:center;transition:opacity .15s}#advice.faded{opacity:.6;transition:opacity .9s}
+/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */
+@property --now{syntax:'<color>';inherits:true;initial-value:transparent}
+@property --shine{syntax:'<length>';inherits:true;initial-value:0px}
+#picture{--now:var(--line);--shine:0px;transition:--now .9s ease-out,--shine .9s ease-out}
+#picture.live{--shine:var(--glow);transition:--now .15s,--shine .15s}
+#picture.flat{--now:var(--note)}#picture.sharp{--now:var(--sharp)}#picture.inTune{--now:var(--good)}#picture.checkPeg{--now:var(--ask);--shine:var(--glow)}
+.outline,.nut,.fret,.string,.knob,.post,.ring{fill:none;stroke:var(--line);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.nut{fill:var(--back)}.fret{stroke:var(--faint);stroke-width:1.5}.dot{fill:var(--faint)}
+.string{stroke:var(--faint);stroke-width:1.5}.string.chosen{stroke:var(--now);stroke-width:4.5}
+.post{stroke:var(--faint);fill:var(--back)}.knob{fill:var(--back)}.ring{stroke:none}.tap{fill:transparent}
+.peg{cursor:pointer;outline:none}.peg:focus-visible .ring{stroke:var(--focus)}
+.peg.chosen .knob,.peg.chosen .post,.peg.chosen .ring{stroke:var(--now)}.peg.chosen .inner{fill:var(--now)}
+.peg.chosen .knob{fill:none}
+.peg.chosen .ring{fill:color-mix(in srgb,var(--now) 14%,transparent)}
+.chosen{filter:drop-shadow(0 0 var(--shine) var(--now))}
+.suspected .knob,.suspected .post,.peg.suspected .ring{stroke:var(--bright)}.peg.suspected .ring{stroke-dasharray:5 5}.string.suspected{stroke:var(--bright);stroke-width:3;stroke-dasharray:7 6}
+.checkPeg .peg.chosen .ring{stroke-width:5}.checkPeg .string.chosen{stroke-width:3}
+.number{font:600 13px var(--font);fill:var(--soft)}.tick{display:none;fill:none;stroke:var(--goodInk);stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.peg.chosen .number{fill:color-mix(in srgb,var(--now) 18%,var(--bright))}
+/* Finished: filled green, with a tick on the post. */
+.peg.done{--done:color-mix(in srgb,var(--good) 65%,var(--edge))}.peg.done .knob{fill:var(--done);stroke:var(--done);filter:drop-shadow(0 0 calc(var(--glow) * .67) color-mix(in srgb,var(--good) 60%,var(--back)))}.peg.done .number{fill:var(--goodInk)}.peg.done .inner{fill:var(--done);stroke:var(--done);r:7px}.peg.done .tick{display:inline}
+/* The string being tuned: ringed while it sounds, dashed while it's quiet. */
+.peg.chosen .ring{opacity:0;transition:opacity .9s}.live .peg.chosen .ring,.checkPeg .peg.chosen .ring{opacity:1;transition:opacity .15s}
+#picture:not(.live):not(.checkPeg) .peg.chosen:not(.done) .knob{stroke-dasharray:3.5 3.5}
+.string.chosen{stroke-width:3;transition:stroke-width .9s}.live .string.chosen{stroke-width:4.5;transition:stroke-width .15s}
+.tag rect{fill:color-mix(in srgb,var(--faint) 10%,var(--panel));stroke:none}.tag text{font-size:9.5px;letter-spacing:.04em;fill:color-mix(in srgb,var(--ink) 20%,var(--soft));stroke:none;font-weight:600}.tag{transition:opacity .4s .6s}.live .tag{opacity:0;transition:none}.gauge:not(.read) .tag{display:none}
+.gauge text{font-family:var(--font)}.gauge{opacity:0;transition:opacity .3s}.gauge.here{opacity:1}
+.now,.old{stroke-linecap:round;stroke-linejoin:round}
+.now{opacity:0;transition:opacity .9s ease-out;fill:none;stroke:var(--now);stroke-width:2;filter:drop-shadow(0 0 var(--shine) var(--now))}
+.old{opacity:1;transition:opacity .9s ease-out;fill:none;stroke:color-mix(in srgb,var(--faint) 65%,var(--soft));stroke-width:1.3;stroke-dasharray:4 4}
+.live .gauge.here .now{opacity:1;transition:opacity .15s}.live .gauge.here .old{opacity:0;transition:opacity .15s}
+.now .arc{stroke-width:7}.now .needle{fill:var(--now)}.now text{fill:var(--now);stroke:none}
+.needle{transition:transform .12s linear}.gauge:not(.read) .needle,.gauge:not(.read) .reading{display:none}
+.note{font-size:20px;font-weight:650}.octave{font-size:13px}.reading{font-size:12px;font-weight:700}
+.old .reading{fill:var(--soft);stroke:none;font-weight:500;transition:opacity .4s .6s}.live .old .reading{opacity:0;transition:none}.pill{fill:color-mix(in srgb,var(--now) 22%,var(--back));stroke-width:1.5}
+.waves{stroke-width:1.6;animation:ring 1s ease-in-out infinite alternate}@keyframes ring{from{opacity:.25}to{opacity:.9}}
+@media (prefers-reduced-motion:reduce){.waves{animation:none}.needle{transition:none}}
+.reading.long{font-size:10.5px}
+
+/* A phone on its side: the drawing fills the height on the left, and everything else sits beside it. */
+@media (orientation:landscape) and (max-height:600px){
+.headstock{display:grid;flex:1 1 0;min-height:0;width:100%;max-width:52em;container-type:size;grid-template-columns:auto minmax(0,26em);grid-template-rows:1fr repeat(5,auto) 1fr;column-gap:32px;justify-content:center;justify-items:center;align-items:center}
+.headstock>#picture{grid-area:1/1/-1;width:calc(100cqh * 360 / 560);height:100cqh;min-height:0;max-width:none;margin:0}
+.headstock>#instrument{grid-area:2/2}.headstock>#advice{grid-area:3/2;margin-top:0}.headstock>#caption{grid-area:4/2}.headstock>#again{grid-area:5/2}.headstock>#start{grid-area:6/2}
+.headstock>#again:not([hidden])+#start{margin-top:10px}
+}
+`;
+
+// src/tuner/views/headstock-view.ts
+var GAUGE = { pivot: 74, y: 452, radius: 80, spread: 60 }, HeadstockView = class {
+  svg;
+  caption;
+  advice;
+  controls;
+  // What is drawn now, so only changes are redrawn. Never used to decide anything.
+  head = null;
+  instrument;
+  requested = -1;
+  places = [];
+  constructor(place, actions) {
+    this.controls = new Controls(actions), place.innerHTML = `<style>${headstock_default}</style><div class="headstock"><p id="advice"></p>
+      <svg id="picture" role="group" aria-label="Tuning head" viewBox="0 0 360 ${560}"></svg><p id="caption" role="status"></p></div>`;
+    let svg2 = this.svg = place.querySelector("svg"), root = place.querySelector(".headstock");
+    this.caption = place.querySelector("#caption"), this.advice = place.querySelector("#advice"), root.prepend(this.controls.menu), root.append(this.controls.again, this.controls.start), chooseByTouch(svg2, actions);
+  }
+  show(s) {
+    this.controls.show(s), s.head !== this.head && this.draw(s.instrument, s.head), s.progress.requested !== this.requested && this.choose(s.progress.requested), this.mark("done", (i) => s.progress.done[i] ?? !1);
+    let now2 = shown(s.heard), p = now2.last, look2 = now2.checkPeg ? "checkPeg" : now2.live ? p.look : "listening";
+    this.svg.setAttribute("class", `${look2} ${now2.live ? "live" : ""}`), this.mark("suspected", (i) => i === p?.suspected), this.gauges(now2), this.words(now2, s);
+  }
+  /** Draws everything once. Later changes only alter it, so they can be animated. */
+  draw(instrument, head) {
+    this.instrument = instrument, this.head = head, this.requested = -1;
+    let places2 = this.places = layout(instrument.strings.length, head);
+    this.svg.innerHTML = `
+      <path class="outline" d="${OUTLINES[head.shape]}"/>
+      <path class="outline" d="${NECK_EDGES}"/>
+      <path class="fret" d="${FRET_LINES}"/>
+      <circle class="dot" cx="${DOT.x}" cy="${DOT.y}" r="5"/>
+      <rect class="nut" ${nutBox(12)} rx="3"/>
+      <g class="strings">${places2.map((p, i) => `<path data-string="${i}" class="string" d="${stringLine(p)}"/>`).join("")}</g>
+      ${places2.map((p, i) => this.peg(p, i)).join("")}${this.gauge("left")}${this.gauge("right")}`;
+  }
+  choose(string) {
+    this.requested = string, this.mark("chosen", (i) => i === this.requested), this.svg.querySelectorAll(".peg").forEach((e, i) => e.setAttribute("aria-pressed", String(i === this.requested))), this.svg.querySelector(".strings").append(this.svg.querySelector(`.string[data-string="${this.requested}"]`));
+    let [letter, octave] = noteName(this.instrument.strings[this.requested].hz);
+    this.svg.querySelectorAll(".note").forEach((e) => {
+      e.innerHTML = `${letter}<tspan class="octave" dy="3">${octave}</tspan>`;
+    });
+  }
+  mark(css, test) {
+    this.svg.querySelectorAll("[data-string]").forEach((e) => e.classList.toggle(css, test(Number(e.dataset.string))));
+  }
+  words(shown2, s) {
+    let hz4 = shown2.live ? `${heardHz(this.instrument.strings[this.requested].hz, shown2.last.cents).toFixed(1)} Hz` : "", { advice, caption } = instructions(s, shown2, hz4);
+    say(this.advice, advice), this.advice.classList.toggle("faded", !shown2.live), say(this.caption, caption);
+  }
+  gauges({ last: p, secondsAgo }) {
+    let side = this.places[this.requested].side;
+    for (let s of ["left", "right"]) {
+      let g = this.svg.querySelector(`.gauge.${s}`), here = s === side;
+      if (g.classList.toggle("here", here), g.classList.toggle("read", here && p !== null), !here || !p) continue;
+      let angle = p.needle * GAUGE.spread * (s === "left" ? 1 : -1);
+      g.querySelectorAll(".needle").forEach((n2) => {
+        n2.style.transform = `rotate(${angle}deg)`;
+      });
+      let cents = centsText(p.cents), liveText = g.querySelector(".now .reading"), oldText = g.querySelector(".old .reading"), words = readingText(p);
+      liveText.textContent !== words && (liveText.textContent = words), liveText.classList.toggle("long", words.length > 16);
+      let old = `[${p.look === "inTune" ? "in tune" : cents}] ${agoText(secondsAgo)}`;
+      oldText.textContent !== old && (oldText.textContent = old);
+    }
+  }
+  gauge(side) {
+    let d = side === "left" ? -1 : 1, { y, radius: r, spread } = GAUGE, x = 180 + d * GAUGE.pivot, middle = 180 + d * 118, at = (v, radius) => {
+      let a = v * spread * Math.PI / 180;
+      return `${(x + d * radius * Math.cos(a)).toFixed(1)} ${(y - radius * Math.sin(a)).toFixed(1)}`;
+    }, arc = (radius) => `M${at(1, radius)}A${radius} ${radius} 0 0 ${d < 0 ? 0 : 1} ${at(-1, radius)}`, ticks = Array.from({ length: 13 }, (_, i) => {
+      let v = (i - 6) / 6;
+      return `M${at(v, r)}L${at(v, r - (i % 3 ? 7 : 15))}`;
+    }).join(""), needle2 = `<g class="needle" style="transform-origin:${x}px ${y}px"><path d="M${x} ${y - 4}L${x + d * 58} ${y - 1}V${y + 1}L${x} ${y + 4}Z"/><circle cx="${x}" cy="${y}" r="5.5"/></g>`, wave = (n2, way) => `M${middle + way * (18 + n2 * 5)} ${316 - n2 * 2}q${way * (4 + n2)} ${5 + n2 * 2} 0 ${10 + n2 * 4}`;
+    return `<g class="gauge ${side}">
+      <g class="old"><path d="${arc(r + 3)}${arc(r - 3)}"/><path d="${ticks}"/>${needle2}
+        <text class="reading" x="${middle}" y="346" text-anchor="middle"></text>
+        <g class="tag"><rect x="${middle - 37}" y="352" width="74" height="15" rx="4"/><text x="${middle}" y="363" text-anchor="middle">LAST HEARD</text></g></g>
+      <g class="now"><path class="arc" d="${arc(r)}"/><path d="${ticks}"/>${needle2}
+        <path class="waves" d="${[0, 1, 2].map((n2) => wave(n2, 1) + wave(n2, -1)).join("")}"/>
+        <text class="note" x="${middle}" y="327" text-anchor="middle"></text>
+        <path class="pill" d="M${middle - 50} 336h100a11 11 0 0 1 0 22h-44l-6 7l-6 -7h-44a11 11 0 0 1 0 -22Z"/>
+        <text class="reading" x="${middle}" y="352" text-anchor="middle"></text></g></g>`;
+  }
+  peg(p, i) {
+    let x = p.pegX + (p.side === "right" ? 2 : -2);
+    return `<g data-string="${i}" class="peg" role="button" tabindex="0" aria-label="String ${stringNumber(this.instrument, i)}, ${this.instrument.strings[i].name}">
+      <circle class="tap" cx="${p.pegX}" cy="${p.pegY}" r="21"/><circle class="ring" cx="${p.pegX}" cy="${p.pegY}" r="20"/>
+      <g transform="translate(${p.pegX} ${p.pegY}) rotate(${p.pegAngle})"><path class="knob" d="M-9 -12Q-13 0 -9 12Q-2 15 5 11L9 5V-5L5 -11Q-2 -15 -9 -12ZM9 -4H14V4H9M14 -3H23M14 3H23"/></g>
+      <circle class="post" cx="${p.postX}" cy="${p.postY}" r="${p.postRadius}"/><circle class="post inner" cx="${p.postX}" cy="${p.postY}" r="${p.postRadius * 0.55}"/>
+      <path class="tick" d="M${p.postX - 3.4} ${p.postY + 0.2}l2.4 2.6l4.4 -5.2"/>
+      <text class="number" x="${x}" y="${p.pegY + 5}" text-anchor="middle">${stringNumber(this.instrument, i)}</text></g>`;
+  }
+};
+
+// src/tuner/views/neon.css
+var neon_default = `/* Only when this view is the whole page (directly in its main). */
+body:has(>main>.neon){padding:8px}
+/* Shades in between, all made from the theme. */
+.neon{--deep:color-mix(in srgb,var(--back),var(--panel));--raised:color-mix(in srgb,var(--accent) 12%,var(--panel));--dull:color-mix(in srgb,var(--edge) 70%,var(--panel));--light:color-mix(in srgb,var(--faint) 55%,var(--ink));--halo:color-mix(in srgb,var(--accent) 70%,var(--panel));--sky:color-mix(in srgb,var(--accent) 65%,var(--ink));--leaf:color-mix(in srgb,var(--good) 30%,var(--back));--mint:color-mix(in srgb,var(--good) 70%,var(--bright));
+flex:1;width:100%;position:relative;display:flex;flex-direction:column;align-items:center;padding-bottom:84px;color:var(--soft);font-family:var(--font)}
+.neon p{margin:0}
+/* Circuit lines, running in to the menu. */
+.neon::after{content:'';position:fixed;inset:0;z-index:-1;pointer-events:none;opacity:.8;background:var(--dull);mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1800' height='900' viewBox='-900 0 1800 900' fill='none' stroke='currentColor' stroke-width='1.2'%3E%3Cg id='a'%3E%3Cpath d='M-900 18H-190L-164 44H-156M-900 66H-200L-188 54M-900 88H-192L-166 62H-156M-186 88V112M-240 0V18M-176 0V8L-150 34M-260 190v-20h20M-330 200v90h50M-260 560v60M-230 590h-60M-450 88l30 34V260M-560 18l-40 40v150M-520 430h90l30 30v90M-178 130v22M-189 141h22'/%3E%3Ccircle cx='-153' cy='44' r='3'/%3E%3Ccircle cx='-153' cy='62' r='3'/%3E%3Ccircle cx='-186' cy='115' r='2.5'/%3E%3Ccircle cx='-420' cy='263' r='3'/%3E%3Ccircle cx='-600' cy='211' r='3'/%3E%3Cpath d='M-400 553l7 4v8l-7 4l-7 -4v-8z'/%3E%3C/g%3E%3Cuse href='%23a' transform='scale(-1 1)'/%3E%3C/svg%3E") 50% 0/1800px 900px no-repeat}
+
+/* A frame is a cyan shape with a dark one just inside it, and brighter pieces at two corners. */
+.frame{position:relative;filter:drop-shadow(0 0 calc(var(--glow) * .83) color-mix(in srgb,var(--halo) 53%,transparent))}
+.frame::before,.frame::after{content:'';position:absolute;inset:0;background:var(--accent);clip-path:var(--shape)}
+.frame::after{inset:1.6px;background:linear-gradient(var(--panel),var(--deep) 60%,var(--panel))}
+.frame>:not(i){position:relative;z-index:1}
+.frame>i{position:absolute;inset:-6px;background:var(--accent);mask:
+url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='30' fill='none' stroke='currentColor'%3E%3Cpath d='M1.5 26V16L16 1.5H34' stroke-width='3'/%3E%3Cpath d='M34 1H58L64 7' stroke-opacity='.6'/%3E%3C/svg%3E") 0 0 no-repeat,
+url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='30' fill='none' stroke='currentColor'%3E%3Cpath d='M88.500 4V14L74 28.500H56' stroke-width='3'/%3E%3Cpath d='M56 29H32L26 23' stroke-opacity='.6'/%3E%3C/svg%3E") 100% 100% no-repeat,
+url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='30' stroke='currentColor' stroke-opacity='.55' fill='none'%3E%3Cpath d='M66 1H74L89 16V24' stroke-width='1.500'/%3E%3Cpath d='M40 4l4 -4M46 4l4 -4M52 4l4 -4M58 4l4 -4' stroke-width='2.500'/%3E%3C/svg%3E") 100% 0 no-repeat,
+url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='90' height='30' stroke='currentColor' stroke-opacity='.55' fill='none'%3E%3Cpath d='M24 29H16L1 14V6' stroke-width='1.500'/%3E%3Cpath d='M28 30l4 -4M34 30l4 -4M40 30l4 -4M46 30l4 -4' stroke-width='2.500'/%3E%3C/svg%3E") 0 100% no-repeat}
+
+.neon header{display:grid;justify-items:center;margin-top:7px}
+header .frame{--shape:polygon(13px 0,calc(100% - 13px) 0,100% 13px,100% calc(100% - 13px),calc(100% - 13px) 100%,13px 100%,0 calc(100% - 13px),0 13px);width:280px;height:46px;display:grid}
+.neon #instrument{width:100%;min-width:0;border:0;background:transparent;color:var(--ink);font-size:18px;padding:0 18px;text-align:center;text-align-last:center;align-items:center;justify-content:center;white-space:nowrap;cursor:pointer}
+.neon #instrument::picker-icon{color:var(--accent);font-size:13px;align-self:center;margin-left:6px}
+.count{font-size:12px;line-height:14px;margin-top:8px!important;color:var(--soft);letter-spacing:.03em}
+.neon #advice{min-height:23px;font-size:17px;line-height:23px;color:var(--sky);text-align:center;transition:opacity .15s}.neon #advice.faded{opacity:.7;transition:opacity .9s}
+
+/* Laid over the end of the neck. A long message makes it grow upwards, so the picture never moves. */
+.neon footer{--shape:polygon(0 17px,14px 3px,calc(100% - 118px) 3px,calc(100% - 115px) 0,calc(100% - 14px) 0,100% 14px,100% calc(100% - 17px),calc(100% - 14px) calc(100% - 3px),118px calc(100% - 3px),115px 100%,14px 100%,0 calc(100% - 14px));
+position:absolute;bottom:6px;z-index:2;width:calc(100% - 12px);max-width:480px;min-height:72px;display:flex;align-items:center;justify-content:center;gap:12px;padding:8px 18px}
+.neon #caption{flex:1;min-height:0;margin:0;font-size:18px;line-height:1.25;color:var(--ink)}.neon #caption.long{font-size:clamp(14px,3.9vw,16px)}
+.problem footer:has(.long){flex-direction:column;gap:8px;padding:12px 18px}.problem footer:has(.long) .buttons{grid-auto-flow:column}.problem:has(#caption.long) .dial{display:none}
+.finished #caption{color:var(--good)}
+.buttons{display:grid;gap:8px}.buttons:not(:has(button:not([hidden]))){display:none}
+/* In a check the menu is hidden, and so is its frame. */
+header .frame:has(>#instrument[hidden]){display:none}
+.neon button{height:40px;padding:0 14px;font-size:15px;font-weight:600;white-space:nowrap;border:1.5px solid var(--accent);border-radius:var(--pressRound) calc(var(--pressRound) * .375);background:var(--raised);color:var(--ink)}
+.neon #start{background:var(--accent);border-color:var(--sky);color:var(--back);padding:0 14px;font-weight:700}
+
+.stage{flex:1 1 0;min-height:300px;width:100%;position:relative}
+#picture{position:absolute;inset:0;width:100%;height:100%;overflow:visible;clip-path:inset(-40px -100vw -12px);touch-action:manipulation}
+
+/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */
+@property --now{syntax:'<color>';inherits:true;initial-value:transparent}
+@property --shine{syntax:'<length>';inherits:true;initial-value:0px}
+#picture{--now:var(--note);--shine:calc(var(--glow) / 6);transition:--now .9s ease-out,--shine .9s ease-out}
+#picture.live{--shine:var(--glow);transition:--now .15s,--shine .15s}
+#picture.sharp{--now:var(--sharp)}#picture.inTune{--now:var(--good)}#picture.checkPeg{--now:var(--ask);--shine:var(--glow)}
+
+#picture path,#picture circle,#picture rect{fill:none;stroke-linecap:round;stroke-linejoin:round}
+#picture .glass{fill:url(#glass)}#glass :first-child{stop-color:var(--focus)}#glass :last-child{stop-color:var(--dull)}#picture .sheen{fill:color-mix(in srgb,var(--soft) 11%,transparent)}
+#metal :nth-child(1){stop-color:var(--ink)}#metal :nth-child(2){stop-color:var(--dull)}#metal :nth-child(3){stop-color:var(--light)}#metal :nth-child(4){stop-color:var(--raised)}
+#picture .outline{stroke:var(--line);stroke-width:3;filter:drop-shadow(0 0 calc(var(--glow) / 3) var(--accent)) drop-shadow(0 0 calc(var(--glow) * 1.17) var(--halo))}
+#picture .nut{fill:var(--raised);stroke:var(--line);stroke-width:1.8}.fret{stroke:var(--dull);stroke-width:1}#picture .dot{stroke:var(--faint);stroke-width:1.4}
+.plan{stroke:var(--dull);stroke-width:1}
+#picture .washer{fill:var(--deep);stroke:var(--dull);stroke-width:1.5}#picture .hex{fill:url(#metal);stroke:var(--light);stroke-width:.8}#picture .hole{fill:var(--deep);stroke:var(--light);stroke-width:1.8}#picture .shine{fill:var(--light)}
+.line{stroke:var(--light);stroke-width:var(--thick)}#picture .touch{stroke:transparent;stroke-width:13;stroke-linecap:butt;cursor:pointer}
+#picture .core{stroke:transparent;stroke-width:1.6;transition:stroke .9s}.ripple{stroke:var(--now);stroke-width:1.3;opacity:0;transition:opacity .9s}
+.chosen .line{stroke:var(--now);stroke-width:3;transition:stroke-width .9s}.live .chosen .line{stroke-width:5;transition:stroke-width .15s}
+#picture.live .chosen .core{stroke:color-mix(in srgb,var(--now) 35%,var(--bright));transition:stroke .15s}
+.live .chosen .ripple{opacity:.9;transition:opacity .15s;animation:ripple .45s ease-in-out infinite alternate}@keyframes ripple{from{opacity:.4}to{opacity:1}}
+.string.chosen,.post.chosen{filter:drop-shadow(0 0 var(--shine) var(--now)) drop-shadow(0 0 calc(var(--shine) / 2) var(--now))}.peg.chosen{filter:drop-shadow(0 0 var(--shine) var(--now))}
+.aim{stroke:var(--now);stroke-width:1.6;opacity:0;transition:opacity .9s}.post.chosen .aim{opacity:.45}.live .post.chosen .aim,.checkPeg .post.chosen .aim{opacity:1;transition:opacity .15s}
+#picture .post.chosen :is(.washer,.hole){stroke:var(--now)}#picture .post.chosen .hex{stroke:var(--now);fill:color-mix(in srgb,var(--now) 38%,var(--deep))}#picture .post.chosen .shine{fill:var(--now)}
+
+#picture text{font-family:inherit;stroke:none;text-anchor:middle}
+.peg{cursor:pointer;outline:none}#picture .tap{fill:transparent}
+#picture .knob{fill:var(--panel);stroke:var(--faint);stroke-width:2}.shaft{stroke:var(--faint);stroke-width:1.8}.edge{stroke:var(--faint);stroke-width:1;opacity:.6}
+.number{font-size:18px;font-weight:650;fill:var(--light)}
+.tag,.ring{visibility:hidden}
+.ring{stroke:var(--now);stroke-width:1.4;opacity:.5;transition:opacity .9s}.ring .part{stroke-width:3.6;stroke-linecap:butt!important}
+.peg.chosen .ring{visibility:visible}.live .peg.chosen .ring,.checkPeg .peg.chosen .ring{opacity:1;transition:opacity .15s}
+#picture .peg.chosen .knob{stroke:var(--now);fill:color-mix(in srgb,var(--now) 14%,var(--deep));transition:fill .9s}#picture.live .peg.chosen .knob,#picture.checkPeg .peg.chosen .knob{fill:color-mix(in srgb,var(--now) 42%,var(--deep));transition:fill .15s}
+.peg.chosen :is(.shaft,.edge){stroke:var(--now)}.peg.chosen .number{fill:color-mix(in srgb,var(--now) 35%,var(--bright))}
+/* Finished: green, with a tick beside it. */
+#picture .done:is(.post) :is(.washer,.hole){stroke:var(--good)}#picture .post.done .hex{stroke:var(--good);fill:var(--leaf)}#picture .post.done .shine{fill:var(--good)}
+#picture .peg.done .knob{stroke:var(--good);fill:var(--leaf)}.peg.done :is(.shaft,.edge){stroke:var(--good)}.peg.done .number{fill:var(--mint)}
+.peg.done:not(.chosen){filter:drop-shadow(0 0 calc(var(--glow) * .67) var(--good))}
+.peg.done .tag{visibility:visible}.tag{stroke:var(--good);stroke-width:1.4}#picture .tag path:first-child{fill:var(--leaf)}.tag .tick{stroke-width:2.2}.tag text{font-size:15px;font-weight:650;fill:var(--mint)}
+#picture:not(.live,.checkPeg,.flat,.sharp):has(.peg.done.chosen){--now:var(--good)}
+/* Maybe this one instead, or check which peg is turning: dashes, so not by colour alone. */
+.peg.suspected .ring{visibility:visible;stroke:var(--bright);opacity:1}.peg.suspected .ring .part{stroke-width:2;stroke-dasharray:9 9}.string.suspected .line{stroke:var(--bright);stroke-width:2.6;stroke-dasharray:7 6}.checkPeg .peg.chosen .ring .part{stroke-dasharray:12 12}
+.checkPeg .string.chosen .line{stroke-dasharray:10 6}
+.peg:focus-visible .ring{visibility:visible;opacity:1;stroke:var(--ink)}.peg:focus-visible .knob{stroke-width:3.5!important}
+
+.gauge{display:none;pointer-events:none}.gauge.here{display:inline}
+.lead{stroke:var(--accent);stroke-width:1.2}#picture .lead-end{fill:var(--accent)}
+#picture .label{fill:var(--panel);stroke:var(--accent);stroke-width:1.5}#picture .label.wide{stroke:var(--edge)}
+.wanted{font-size:18px;font-weight:700;fill:var(--sky)}.reading{font-size:14px;font-weight:700;fill:var(--soft)}
+.read .reading,.checkPeg .reading{fill:var(--now)}.live .label.wide,.checkPeg .label.wide{stroke:var(--now)!important}
+.age{font-size:14px;fill:var(--soft)}.heard,.target{font-size:14px;fill:var(--light);font-variant-numeric:tabular-nums}
+#picture .band{stroke:var(--accent);stroke-width:1.5;fill:var(--raised);filter:drop-shadow(0 0 calc(var(--glow) / 2) color-mix(in srgb,var(--halo) 53%,transparent))}#picture .band.good{stroke:var(--good);fill:var(--leaf)}.live.inTune .band.good{fill:var(--good)!important}
+.ticks{stroke:var(--edge);stroke-width:1.3}.ticks.long{stroke:var(--accent);stroke-width:2}.middle{stroke:var(--mint);stroke-width:2}
+#picture .scale{font-size:14px;fill:var(--light)}#picture .gauge.right :is(.scale,.cents){text-anchor:start}#picture .gauge.left :is(.scale,.cents){text-anchor:end}
+.cents{font-size:14px;font-weight:700;fill:var(--now)}.sounding{font-size:17px;font-weight:700;fill:var(--now)}
+.waves{stroke:var(--now);stroke-width:1.5;opacity:0;transition:opacity .9s}.live .waves{opacity:.9;transition:opacity .15s}
+.needle{stroke:var(--now);stroke-width:2.2;transition:transform .12s linear,opacity .9s;opacity:.6}#picture .needle path,#picture .needle circle{fill:color-mix(in srgb,var(--now) 25%,var(--deep))}
+.live .needle{opacity:1;transition:transform .12s linear,opacity .15s;filter:drop-shadow(0 0 var(--shine) var(--now))}
+.gauge:not(.read) :is(.needle,.note){display:none}
+.over{display:none;stroke:var(--now);stroke-width:2.4}.above .up,.below .down{display:inline}
+
+@media (max-height:700px){.neon header{margin-top:5px}header .frame{height:42px}.count{margin-top:7px!important}.neon{padding-bottom:74px}.neon footer{bottom:4px;min-height:68px}.neon #advice{font-size:15.5px;min-height:20px;line-height:20px}}
+@supports (appearance:base-select){.neon #instrument::picker(select){background:var(--deep);border:1.5px solid var(--accent);border-radius:calc(var(--round) / 3.5) var(--round)}
+.neon #instrument option{border-color:var(--dull);color:var(--ink);font-size:17px}.neon #instrument option::checkmark{color:var(--accent)}}
+@media (prefers-reduced-motion:reduce){.live .chosen .ripple{animation:none}.needle,.live .needle{transition:none}}
+
+/* A phone on its side: the drawing fills the height on the left, and the menu and message sit beside it. */
+@media (orientation:landscape) and (max-height:600px){
+.neon{min-height:0;max-width:62em;padding-bottom:0;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);grid-template-rows:1fr auto auto 1fr;column-gap:14px;align-items:center}
+.neon header{grid-area:2/2;margin:0}/* The top pegs of a head reach a little above the drawing's box, so it starts a little lower. */
+.neon .stage{grid-area:1/1/-1;align-self:stretch;min-height:0;margin-top:12px}
+.neon footer{grid-area:3/2;position:relative;bottom:auto;width:100%;margin-top:16px}
+}
+`;
+
+// src/tuner/views/neon-view.ts
+var CROP2 = { x: -14, y: 8, width: 388, height: 534 }, GAUGE2 = { pivot: 66, y: 425, outer: 80, inner: 72, spread: 60 }, MIDDLE_CENTS = 3, TICKS = [5, 10, 25, 50, 75, 100], LONG_TICKS = [25, 100], hz2 = (n2) => `${n2.toFixed(1)} Hz`, NeonView = class {
+  root;
+  svg;
+  controls;
+  find;
+  // What is drawn now, so only changes are redrawn. Never used to decide anything.
+  head = null;
+  constructor(place, actions) {
+    this.controls = new Controls(actions), place.innerHTML = `<style>${neon_default}</style><div class="neon">
+      <header><div class="frame"><i></i></div><p class="count"></p><p id="advice"></p></header>
+      <div class="stage"><svg id="picture" role="group" aria-label="Tuning head" viewBox="${CROP2.x} ${CROP2.y} ${CROP2.width} ${CROP2.height}" preserveAspectRatio="xMidYMax meet"></svg></div>
+      <footer class="frame"><i></i><p id="caption" role="status"></p><div class="buttons"></div></footer></div>`, this.find = (css) => place.querySelector(css), this.root = this.find(".neon"), this.svg = place.querySelector("svg"), this.find("header .frame").append(this.controls.menu), this.find(".buttons").append(this.controls.start, this.controls.again), chooseByTouch(this.svg, actions);
+  }
+  show(s) {
+    let { instrument, progress } = s, now2 = shown(s.heard), string = progress.requested, target = instrument.strings[string];
+    this.controls.show(s), s.head !== this.head && this.draw(instrument, s.head), this.mark("chosen", (i) => i === string), this.mark("done", (i) => progress.done[i] ?? !1), this.mark("suspected", (i) => i === now2.last?.suspected), this.svg.querySelectorAll(".peg").forEach((e, i) => e.setAttribute("aria-pressed", String(i === string))), this.svg.querySelector(".strings").append(this.svg.querySelector(`.string[data-string="${string}"]`));
+    let look2 = now2.checkPeg ? "checkPeg" : now2.last?.look ?? "listening";
+    this.svg.setAttribute("class", `${look2} ${now2.live ? "live" : ""}`), this.root.classList.toggle("problem", s.problem !== null), this.root.classList.toggle("finished", progress.phase === "finished" && !s.problem);
+    let { advice, caption } = instructions(s, now2, `String ${stringNumber(instrument, string)}, ${target.name}`);
+    say(this.find(".count"), `${progress.done.filter(Boolean).length} of ${instrument.strings.length} in tune`), say(this.find("#advice"), advice), this.find("#advice").classList.toggle("faded", !now2.live), say(this.find("#caption"), caption), this.find("#caption").classList.toggle("long", caption.length > 42), this.gauges(now2, s, target.hz, layout(instrument.strings.length, s.head)[string].side);
+  }
+  gauges({ last: p, live, checkPeg, secondsAgo }, { listening, problem }, target, side) {
+    let cents = p?.cents ?? 0, full = p ? readingText(p) : "", words = full.length > 16 ? full.replace(" cents", "\xA2") : full, reading = checkPeg ? "CHECK THE PEG" : words || { yes: "Listening\u2026", starting: "Starting\u2026", no: "Not listening" }[listening];
+    for (let s of ["left", "right"]) {
+      let g = this.svg.querySelector(`.gauge.${s}`), text2 = (css, words2) => say(g.querySelector(css), words2);
+      g.setAttribute("class", `gauge ${s} ${s === side ? "here" : ""} ${p ? "read" : ""} ${cents > 100 ? "above" : cents < -100 ? "below" : ""}`), text2(".wanted", noteName(target).join("")), text2(".reading", reading), text2(".age", p && !live ? `Heard ${agoText(secondsAgo)}` : ""), text2(".cents", p ? centsText(cents) : ""), text2(".sounding", p ? noteName(heardHz(target, cents)).join("") : ""), text2(".heard", p && !problem ? `Heard ${hz2(heardHz(target, cents))}` : ""), text2(".target", problem ? "" : `Target ${hz2(target)}`), g.querySelector(".needle").style.transform = `rotate(${(p?.needle ?? 0) * GAUGE2.spread * (s === "left" ? 1 : -1)}deg)`, g.querySelector(".note").setAttribute("transform", `translate(0 ${cents > 5 ? 38 : -27})`);
+    }
+  }
+  mark(css, test) {
+    this.svg.querySelectorAll("[data-string]").forEach((e) => e.classList.toggle(css, test(Number(e.dataset.string))));
+  }
+  /** Draws everything once. Later changes only alter it, so they can be animated. */
+  draw(instrument, head) {
+    this.head = head;
+    let places2 = layout(instrument.strings.length, head), outline = OUTLINES[head.shape], inline = head.shape === "inline", each = (make3) => places2.map(make3).join("");
+    this.svg.innerHTML = `<defs>
+        <linearGradient id="glass" x1="0" y1="0" x2="1" y2="1"><stop stop-opacity=".2"/><stop offset="1" stop-opacity=".08"/></linearGradient>
+        <linearGradient id="metal" x1="0" y1="0" x2="1" y2="1"><stop/><stop offset=".35"/><stop offset=".55"/><stop offset="1"/></linearGradient>
+        <clipPath id="inside"><path d="${outline}"/></clipPath></defs>
+      <g clip-path="url(#inside)"><path class="sheen" d="M60 20H158L204 310H60Z"/></g>
+      <path class="glass" d="${outline}Z${NECK}"/>
+      ${inline ? "" : plan(places2)}
+      <path class="fret" d="${FRETS.map((y) => fretLine(y, -1.6) + fretLine(y, 1.6)).join("")}"/><circle class="dot" cx="${DOT.x}" cy="${DOT.y}" r="5"/>
+      <path class="outline" d="${outline}${NECK_EDGES}"/>
+      <rect class="nut" ${nutBox(11, 2.5)} rx="2"/>
+      ${each((p, i) => post(p, i, inline))}
+      <g class="strings">${each((p, i) => `<g data-string="${i}" class="string" style="--thick:${thickness(instrument.strings[i].hz)}">
+        <path class="line" d="${stringLine(p)}"/><path class="core" d="${stringLine(p)}"/><path class="ripple" d="${ripple(p)}"/><path class="touch" d="${stringLine(p)}"/></g>`)}</g>
+      ${each((p, i) => peg2(p, stringNumber(instrument, i), instrument.strings[i].name, i, inline))}${gauge("left")}${gauge("right")}`;
+  }
+}, thickness = (hz4) => Math.max(1.3, Math.min(2.6, 2.6 - 0.65 * Math.log2(hz4 / 82))).toFixed(2), hexagon = (x, y, r) => `M${[0, 60, 120, 180, 240, 300].map((a) => `${(x + r * Math.cos(a * Math.PI / 180)).toFixed(1)} ${(y + r * Math.sin(a * Math.PI / 180)).toFixed(1)}`).join("L")}Z`;
+function plan(places2) {
+  let rows = [...new Set(places2.map((p) => p.postY))], top = Math.min(...rows), edge = Math.min(...places2.map((p) => p.postX)), y = top - 36;
+  return `<path class="plan" d="M${180} ${y - 22}V${292}${rows.map((r) => `M${edge + 22} ${r}H${338 - edge}`).join("")}
+    M${edge} ${y - 6}V${top - 20}M${360 - edge} ${y - 6}V${top - 20}M${edge + 3} ${y}H${357 - edge}m-5 -3l5 3l-5 3M${edge + 8} ${y - 3}l-5 3l5 3"/>
+    ${rows.map((r) => `<circle class="plan" cx="${180}" cy="${r}" r="3"/>`).join("")}`;
+}
+function post({ postX: x, postY: y, postRadius }, i, crowded) {
+  let r = postRadius + (crowded ? 3 : 4), aim = r + 6, cross = (dx, dy) => `M${x + dx * (aim - 3)} ${y + dy * (aim - 3)}L${x + dx * (aim + 5)} ${y + dy * (aim + 5)}`;
+  return `<g class="post" data-string="${i}"><circle class="washer" cx="${x}" cy="${y}" r="${r}"/><path class="hex" d="${hexagon(x, y, r - 1.5)}"/>
+    <circle class="hole" cx="${x}" cy="${y}" r="${r * 0.52}"/><circle class="shine" cx="${x - 1.5}" cy="${y - 1.5}" r="${r * 0.2}"/>
+    <g class="aim"><circle cx="${x}" cy="${y}" r="${aim}" pathLength="360" stroke-dasharray="60 30" stroke-dashoffset="-15"/><path d="${cross(1, 0)}${cross(-1, 0)}${cross(0, 1)}${cross(0, -1)}"/></g></g>`;
+}
+function ripple(p) {
+  let run = (x1, y1, x2, y2, t, size, spikes) => {
+    let length = Math.hypot(x2 - x1, y2 - y1), dx = (x2 - x1) / length, dy = (y2 - y1) / length, at = (along, across) => `${(x1 + dx * (length * t + along) - dy * across).toFixed(1)} ${(y1 + dy * (length * t + along) + dx * across).toFixed(1)}`;
+    return spikes ? [3, 6, 10, 14, 9, 13, 7, 4].map((half, n2) => `M${at((n2 - 3.5) * 2.8, half)}L${at((n2 - 3.5) * 2.8, -half)}`).join("") : [1, -1].map((way) => `M${Array.from({ length: 37 }, (_, n2) => {
+      let u = (n2 - 18) / 18;
+      return at(u * 34, way * size * Math.cos(u * Math.PI * 1.5) * (1 - u * u));
+    }).join("L")}`).join("");
+  }, head = (t, size, spikes = !1) => run(p.stringX, p.postY, p.nutX, 300, t, size, spikes), neck = (t, size, spikes = !1) => run(p.nutX, 300, p.endX, 560, t, size, spikes);
+  return (300 - p.postY > 110 ? head(0.3, 7) + head(0.68, 0, !0) : "") + neck(0.22, 10) + neck(0.52, 0, !0) + neck(0.78, 8);
+}
+function peg2(p, number, name2, i, crowded) {
+  let d = p.side === "right" ? 1 : -1, x = p.pegX + d * 5, y = p.pegY, r = crowded ? 20 : 29, tag = x + d * (r + (crowded ? 7 : 8)), c = r * 0.86, corner = (dx, dy) => `M${x + dx * c} ${y + dy * (c + 6)}h${dx * 6}v${-dy * 6}`;
+  return `<g data-string="${i}" class="peg" role="button" tabindex="0" aria-label="String ${number}, ${name2}">
+    <circle class="tap" cx="${x}" cy="${y}" r="${crowded ? 19 : 29}"/>
+    <g class="ring"><circle cx="${x}" cy="${y}" r="${r + 2}"/><circle class="part" cx="${x}" cy="${y}" r="${r - 1}" pathLength="360" stroke-dasharray="46 44" stroke-dashoffset="-22"/>
+      <path d="${corner(1, 1)}${corner(-1, 1)}${corner(1, -1)}${corner(-1, -1)}"/></g>
+    <g transform="translate(${p.pegX} ${y}) rotate(${p.pegAngle}) scale(1 ${crowded ? 0.8 : 1})">
+      <path class="shaft" d="M16 -6H26M16 6H26M11 -8H14Q16 -8 16 -6V6Q16 8 14 8H11"/>
+      <path class="knob" d="M-14 -19H1Q4 -19 5 -16L10.5 -7V7L5 16Q4 19 1 19H-14Q-17 19 -18 16Q-26 0 -18 -16Q-17 -19 -14 -19Z"/><path class="edge" d="M1 -15L6 -6V6L1 15"/></g>
+    <g class="tag"><path d="M${x + d * 21} ${y}H${tag}M${Math.min(tag, tag + d * 38) + 4} ${y - 11}h30l4 4v14l-4 4h-30l-4 -4v-14Z"/>
+      <path class="tick" d="M${tag + d * 19 - 12} ${y + 0.5}l4 4.5l7 -9.5"/><text x="${tag + d * 19 + 8}" y="${y + 5.5}">${number}</text></g>
+    <text class="number" x="${x}" y="${y + 6}">${number}</text></g>`;
+}
+function gauge(side) {
+  let d = side === "left" ? -1 : 1, { y, outer, inner, spread } = GAUGE2, x = 180 + d * GAUGE2.pivot, label = 180 + d * 124, at = (v, radius) => {
+    let a = v * spread * Math.PI / 180;
+    return `${(x + d * radius * Math.cos(a)).toFixed(1)} ${(y - radius * Math.sin(a)).toFixed(1)}`;
+  }, arc = (from, to, r, start2 = "M") => `${start2}${at(from, r)}A${r} ${r} 0 0 ${d > 0 == from > to ? 1 : 0} ${at(to, r)}`, band = (from, to) => `${arc(from, to, outer)}${arc(to, from, inner, "L")}Z`, ticks = (some, length) => some.flatMap((c) => [c, -c]).map((c) => `M${at(needle(c), inner - 3)}L${at(needle(c), inner - 3 - length)}`).join(""), middle = needle(MIDDLE_CENTS), noteX = x + d * 20, wave = (n2, way) => `M${noteX + way * (17 + n2 * 4)} ${y - 5 - 4 - n2 * 2}q${way * (3 + n2)} ${4 + n2 * 2} 0 ${8 + n2 * 4}`, box = (middle2, top, w, h) => `M${middle2 - w / 2 + 7} ${top}H${middle2 + w / 2 - 7}l7 7V${top + h - 7}l-7 7H${middle2 - w / 2 + 7}l-7 -7V${top + 7}Z`, beyond = (v, css) => `<path class="${css}" d="M${at(v * 1.09, inner - 1)}L${at(v * 1.17, (inner + outer) / 2)}L${at(v * 1.09, outer + 1)}M${at(v * 1.17, inner - 1)}L${at(v * 1.25, (inner + outer) / 2)}L${at(v * 1.17, outer + 1)}"/>`, end = d > 0 ? "start" : "end";
+  return `<g class="gauge ${side}">
+    <path class="lead" d="M${label - d * 30} 279H${180 + d * 80}L${180 + d * 69} 290"/><circle class="lead-end" cx="${180 + d * 68}" cy="291" r="2.5"/>
+    <path class="label" d="${box(label, 266, 60, 26)}"/><text class="wanted" x="${label}" y="285.5"></text>
+    <path class="label wide" d="${box(180 + d * 123, 298, 136, 26)}"/><text class="reading" x="${180 + d * 123}" y="316"></text>
+    <text class="age" x="${180 + d * 123}" y="341"></text>
+    <g class="dial"><path class="band" d="${band(1, middle)}${band(-middle, -1)}"/><path class="band good" d="${band(middle, -middle)}"/>
+    <path class="ticks" d="${ticks(TICKS.filter((c) => !LONG_TICKS.includes(c)), 6)}"/><path class="ticks long" d="${ticks(LONG_TICKS, 12)}"/><path class="middle" d="M${at(0, inner - 12)}L${at(0, outer + 3)}"/>
+    ${beyond(1, "over up")}${beyond(-1, "over down")}
+    <text class="scale" x="${x + d * 52}" y="${y - 63}" text-anchor="${end}">+100</text><text class="scale" x="${x + d * 52}" y="${y + 69}" text-anchor="${end}">\u2212100</text>
+    <text class="cents" x="${x + d * (outer + 6)}" y="${y + 5}" text-anchor="${end}"></text>
+    <g class="note"><text class="sounding" x="${noteX}" y="${y}"></text><path class="waves" d="${[0, 1].map((n2) => wave(n2, 1) + wave(n2, -1)).join("")}"/></g>
+    <g class="needle" style="transform-origin:${x}px ${y}px"><path d="M${x + d * 6} ${y - 4.5}L${x + d * 64} ${y - 1.5}V${y + 1.5}L${x + d * 6} ${y + 4.5}"/><circle cx="${x}" cy="${y}" r="7"/></g>
+    <text class="heard" x="${180 + d * 122}" y="514"></text><text class="target" x="${180 + d * 122}" y="530"></text></g></g>`;
+}
+
+// src/tuner/views/terminal.css
+var terminal_default = `/* When this view is the whole page (directly in its main), the page behind becomes the screen.
+   Anywhere else, such as inside another app's page, the screen is this view's own box. */
+:root:has(body>main>.terminal){background:var(--shadow)}
+body:has(>main>.terminal){padding:14px 14px 12px;position:relative;z-index:0}
+body:has(>main>.terminal)>.quiet{font-size:11px;margin:6px 0 0}
+:not(main)>.terminal{position:relative;z-index:0;padding:14px 14px 12px}
+.terminal::before{content:'';position:absolute;inset:0;z-index:-1;background:var(--texture),var(--back);clip-path:url(#tube)}
+.glass{position:absolute;inset:0;width:100%;height:100%;z-index:-1}.glass>path{fill:none;stroke:color-mix(in srgb,var(--edge) 30%,var(--back));stroke-width:1.5;vector-effect:non-scaling-stroke}
+.terminal{flex:1;width:100%;max-width:38em;display:flex;flex-direction:column;color:var(--ink);font-family:var(--font);line-height:1.25}
+.terminal p{margin:0}
+
+.terminal header{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:center;font-size:11px;color:var(--soft);white-space:nowrap}
+.terminal header>:first-child{padding-left:4px}.terminal header>:last-child{padding-right:4px;text-align:right}
+/* A box with a small gap near each corner. */
+.notched{position:relative;border:2px solid var(--frame,var(--line));border-radius:var(--round);background:color-mix(in srgb,var(--frame,var(--line)) 20%,var(--back))}
+.notched::before{content:'';position:absolute;inset:-2px;pointer-events:none;--gap:linear-gradient(var(--back),var(--back));background:var(--gap) 11px 0/4px 2px,var(--gap) right 11px top 0/4px 2px,var(--gap) 11px 100%/4px 2px,var(--gap) right 11px bottom 0/4px 2px;background-repeat:no-repeat}
+.menu{box-shadow:0 0 calc(var(--glow) * 1.5) color-mix(in srgb,var(--note) 18%,transparent)}
+.terminal #instrument{display:flex;height:38px;border:0;border-radius:calc(var(--round) - 2px);background:none;color:var(--ink);font:500 clamp(11.5px,5.56vw - 8.5px,17px) var(--font);align-items:center;gap:6px;padding:0 clamp(5px,5.6vw - 15px,12px);white-space:nowrap}
+/* Four corner marks. */
+.corners,.order:has(p:not(:empty)){--c:linear-gradient(var(--corner,var(--edge)),var(--corner,var(--edge)));--k:13px;background:var(--c) 0 0/var(--k) 1.5px,var(--c) 0 0/1.5px var(--k),var(--c) 100% 0/var(--k) 1.5px,var(--c) 100% 0/1.5px var(--k),var(--c) 0 100%/var(--k) 1.5px,var(--c) 0 100%/1.5px var(--k),var(--c) 100% 100%/var(--k) 1.5px,var(--c) 100% 100%/1.5px var(--k);background-repeat:no-repeat}
+.order{height:34px;margin:8px auto 6px;padding:0 14px;display:grid;place-content:center;text-align:center}.order:has(p:not(:empty)){--k:8px;--corner:var(--faint)}
+#advice{font-size:17px;transition:opacity .15s}#advice.long{font-size:12.5px}#advice.faded{opacity:.75;transition:opacity .9s}
+
+/* One unit of the drawing is --u. The neck is 56 of them each side of the middle, and the gauge gets what is left. */
+.stage{flex:1 1 0;min-height:300px;container-type:size;position:relative}
+#picture,.gauge{--u:min(100cqh / 548,(50cqw - 126px) / 57);position:absolute;bottom:0}
+#picture{left:calc(50% - 160 * var(--u));width:calc(320 * var(--u));height:calc(548 * var(--u));max-width:none;touch-action:manipulation;overflow:visible;clip-path:inset(-30px -60px 0)}
+
+/* Colour and glow rise quickly when a note starts and fade slowly when it ends. */
+@property --now{syntax:'<color>';inherits:true;initial-value:transparent}
+@property --hot{syntax:'<color>';inherits:true;initial-value:transparent}
+@property --shine{syntax:'<length>';inherits:true;initial-value:0px}
+#picture,.gauge{--idle:color-mix(in srgb,var(--note),var(--soft));--pale:color-mix(in srgb,var(--ask) 55%,var(--bright));--now:var(--idle);--hot:var(--idle);--shine:0px;transition:--now .9s ease-out,--hot .9s ease-out,--shine .9s ease-out}
+#picture.live,.gauge.live,#picture.checkPeg,.gauge.checkPeg{--now:var(--note);--hot:var(--core);--shine:var(--glow);transition:--now .12s,--hot .12s,--shine .12s}
+#picture.live.sharp,.gauge.live.sharp{--now:var(--sharp);--hot:color-mix(in srgb,var(--pale) 70%,var(--sharp))}#picture.live.inTune,.gauge.live.inTune,#picture.live.inTune .done.chosen{--now:var(--good);--hot:color-mix(in srgb,var(--bright) 66%,var(--good))}#picture.checkPeg,.gauge.checkPeg{--now:var(--ask);--hot:var(--pale)}
+
+#picture :is(path,rect,circle){fill:none;stroke-linecap:round;stroke-linejoin:round}
+#picture .rim{stroke:color-mix(in srgb,var(--line) 75%,var(--back));stroke-width:13}#picture .rim.cover{stroke:var(--back);stroke-width:10.4}#picture .outline{stroke:var(--line);stroke-width:2.4;filter:drop-shadow(0 0 calc(var(--glow) * .375) color-mix(in srgb,var(--note) 25%,transparent))}#picture rect.outline{fill:var(--back)}
+.fret{stroke:var(--line);stroke-width:2;opacity:.85}#picture .dot,#picture .arrow{fill:var(--edge)}.guide{stroke:var(--edge);stroke-width:1.1}
+.ruler{transition:opacity .3s}.gauge-left .ruler.left,.gauge-right .ruler.right{opacity:0}
+.post{stroke:var(--line);stroke-width:1.3}.post .inner{stroke-width:2}
+#picture .string{stroke:var(--faint);stroke-width:1.5}#picture .touch{stroke:transparent;stroke-width:13;stroke-linecap:butt;cursor:pointer}
+#picture .string.chosen{stroke:var(--now);stroke-width:2.8;transition:stroke-width .9s}#picture.live .string.chosen{stroke-width:5;transition:stroke-width .12s}
+#picture .core{stroke:var(--hot);stroke-width:2;opacity:0;transition:opacity .9s}#picture.live .core.chosen{opacity:1;transition:opacity .12s}
+.string.chosen,.post.chosen,.peg.chosen{filter:drop-shadow(0 0 calc(var(--shine) / 3) var(--now)) drop-shadow(0 0 var(--shine) var(--now))}
+/* Softer round the peg, so the ring stays a line and the knob stays readable. */
+.peg.chosen{filter:drop-shadow(0 0 calc(var(--shine) * .6) color-mix(in srgb,var(--now) 55%,transparent))}
+.post.chosen{stroke:var(--now)}#picture .post.chosen .inner{fill:var(--hot)}
+
+.peg{cursor:pointer;outline:none}.peg text{font:600 17px var(--font);fill:var(--soft)}
+#picture .knob{fill:var(--back);stroke:var(--line);stroke-width:2.2}#picture .shaft{stroke:var(--line);stroke-width:2}
+#picture .ring{fill:transparent;stroke:transparent;stroke-width:2.2}#picture .tick{display:none;stroke:var(--goodInk);stroke-width:2}
+#picture .peg.chosen .knob,#picture .peg.chosen .shaft{stroke:var(--now)}#picture .peg.chosen .knob{fill:color-mix(in srgb,var(--now) 20%,var(--back))}.peg.chosen text{fill:var(--hot)}
+/* The string being tuned is ringed: thinly while it's quiet, brightly while it sounds, twice when in tune. */
+#picture .peg.chosen .ring:not(.second){stroke:var(--now);stroke-width:1.1;transition:stroke-width .9s}
+#picture:is(.live,.checkPeg) .peg.chosen .ring:not(.second){stroke-width:2.6;transition:stroke-width .12s}
+#picture.live.inTune .peg.chosen .ring.second{stroke:var(--now);stroke-width:1.5}#picture.checkPeg .peg.chosen .ring.second{stroke:var(--now);stroke-width:2;stroke-dasharray:2 7}
+/* Finished: filled green, with a tick in the post. */
+#picture .done:not(.chosen),#picture:not(.live,.checkPeg) .done.chosen{--now:var(--good);--hot:var(--good)}
+.post.done{stroke:color-mix(in srgb,var(--good) 80%,var(--back))}#picture .post.done .inner{fill:var(--now);stroke:var(--now)}
+#picture .peg.done .knob{fill:var(--now);stroke:var(--now)}#picture .peg.done .shaft{stroke:var(--now)}#picture .peg.done text{fill:var(--goodInk)}#picture .peg.done .tick{display:inline}
+.peg.done{filter:drop-shadow(0 0 calc(var(--glow) * .75) color-mix(in srgb,var(--good) 50%,transparent))}
+#picture .peg.suspected .ring:not(.second){stroke:var(--pale);stroke-dasharray:5 5}#picture .string.suspected{stroke:var(--pale);stroke-width:2.6;stroke-dasharray:7 6}
+#picture .peg:focus-visible .ring:not(.second){stroke:var(--bright);stroke-width:4}
+
+.gauge{--frame:var(--now);--half:calc(50% + 57 * var(--u) + 6px);height:calc(284 * var(--u));max-width:210px;display:flex;flex-direction:column;align-items:center;gap:3px;text-align:center;white-space:nowrap;color:var(--now)}
+.gauge-right.gauge{left:var(--half);right:0;margin-right:auto}.gauge-left.gauge{right:var(--half);left:0;margin-left:auto}
+.name{display:flex;align-items:center;gap:2px;height:28px;filter:drop-shadow(0 0 var(--shine) var(--now))}
+.note{font-size:23px;font-weight:600;line-height:1;color:var(--ink);padding:0 5px!important}.live .note{color:var(--hot)}
+/* Sound waves either side of the note. */
+.name i{width:5px;height:12px;border:solid var(--now);border-width:0 0 0 2px;border-radius:50%;opacity:0;transition:opacity .9s}.name .note~i{border-width:0 2px 0 0}
+.name i:nth-child(1),.name i:nth-child(7){height:26px}.name i:nth-child(2),.name i:nth-child(6){height:19px}
+.live .name i{transition:opacity .12s;opacity:.95}.live .name i:nth-child(1),.live .name i:nth-child(7){opacity:.45}.live .name i:nth-child(2),.live .name i:nth-child(6){opacity:.7}
+.status{font-size:12px;font-weight:600;padding:2px 5px;border-radius:calc(var(--round) - 1px);border-width:1.5px;color:var(--hot);box-shadow:0 0 var(--shine) color-mix(in srgb,var(--now) 50%,transparent)}.status.long{font-size:11px;padding:2px 3px}
+.gauge:not(.live,.checkPeg) .status{background:none;border-style:dashed;color:var(--soft)}.gauge:not(.live,.checkPeg) .status::before{display:none}
+.when{font-size:11px;height:14px;color:var(--soft)}
+.dial{flex:1 1 0;min-height:0;aspect-ratio:2/3;position:relative;font-size:11px;color:var(--soft)}
+.dial svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;fill:none;stroke:var(--now);stroke-linecap:round;filter:drop-shadow(0 0 var(--shine) var(--now))}.gauge-left .dial svg{transform:scaleX(-1)}
+.arc{stroke-width:1.5;opacity:.7;transition:stroke-width .9s,opacity .9s}.live .arc{stroke-width:7;opacity:1;transition:stroke-width .12s,opacity .12s}
+.minor{stroke:var(--line);stroke-width:1.4}.major{stroke-width:2.4}.live .major{stroke:var(--hot)}
+.needle{transition:transform .12s linear}.needle :is(path,circle){fill:var(--back);stroke-width:1.6;transition:fill .9s}.live .needle :is(path,circle){fill:var(--hot);transition:fill .12s}.gauge:not(.read) .needle{display:none}
+.dial span{position:absolute}.dial .top{top:-2px}.dial .bottom{bottom:-2px}.gauge-right .dial span{right:52%}.gauge-left .dial span{left:52%}
+.dial .ask{display:none;top:50%;transform:translateY(-50%);font-size:44px;font-weight:600;color:var(--hot);text-shadow:0 0 var(--shine) var(--now)}.checkPeg .dial .ask{display:block}
+.numbers{font-size:11px;color:var(--soft);white-space:pre;text-align:left}
+
+/* A faint curve divides off the bottom of the screen. */
+.terminal footer{position:relative;padding:9px 8px 0;text-align:center}
+.terminal footer::before{content:'';position:absolute;inset:0 -8px auto;height:6px;border-top:1.5px solid var(--line);border-radius:50%/100% 100% 0 0;opacity:.8}
+.terminal #caption{min-height:42px;max-width:none;margin:0 0 6px;display:grid;place-content:center;font-size:16px;font-weight:500;line-height:1.3}.terminal #caption.long{font-size:12.5px}
+.buttons{display:flex;justify-content:center;gap:22px;height:38px}
+/* In a check the menu is hidden, and its box keeps its place in the header. Its only button is Try again, when that can help. */
+.menu:has(>[hidden]){visibility:hidden}.buttons:not(:has(button:not([hidden]))){display:none}
+.terminal button{font:500 15px var(--font);color:var(--ink);background:var(--back);border:1.5px solid var(--line);padding:0 1.2em}
+.terminal #start{position:relative;padding:0 1.5em;font-weight:600;color:var(--noteInk);background:var(--accent);border-color:var(--accent);box-shadow:0 0 calc(var(--glow) * 1.75) color-mix(in srgb,var(--note) 40%,transparent)}
+.terminal #start::before,.terminal #start::after{content:'';position:absolute;top:-5px;bottom:-5px;width:8px;border:2px solid var(--accent)}.terminal #start::before{left:-7px;border-right:0}.terminal #start::after{right:-7px;border-left:0}
+@supports (appearance:base-select){.terminal #instrument::picker(select){background:var(--back);border:2px solid var(--line);border-radius:var(--round);font-family:var(--font)}
+.terminal #instrument option{border-color:var(--edge);color:var(--ink);font-size:15px}.terminal #instrument option::checkmark{color:var(--good)}}
+@media (prefers-reduced-motion:reduce){.needle,.ruler{transition:none}}
+
+/* A phone on its side: the drawing and gauge fill the height on the left, and the words and buttons sit beside them. */
+@media (orientation:landscape) and (max-height:600px){
+.terminal{min-height:0;max-width:62em;display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr);column-gap:14px}
+.terminal header{grid-area:1/2}.order{grid-area:2/2}.stage{grid-area:1/1/4;min-height:0}
+/* A short screen would squash the dial, so the gauge keeps a height that its words and dial fit in. */
+.gauge{height:max(calc(284 * var(--u)),min(176px,100%))}.terminal footer{grid-area:3/2;align-self:end}
+/* On the tuner page, room under the buttons for the note about sound. */
+body:has(>main>.terminal) .terminal footer{margin-bottom:30px}
+}
+`;
+
+// src/tuner/views/terminal-view.ts
+var CROP3 = { x: 20, y: 0, width: 320, height: 548 }, DIAL = { x: 12, y: 75, radius: 80, spread: 55 }, END_CENTS2 = 100, SPANS = { open: [99, 261, 14], crown: [98, 262, 14], inline: [106, 265, 4] }, TUBE = "M6 1.6Q50 -.8 94 1.6Q98 1.9 98.4 5Q101 50 98.4 95Q98 98.1 94 98.4Q50 100.8 6 98.4Q2 98.1 1.6 95Q-1 50 1.6 5Q2 1.9 6 1.6Z", hz3 = (n2) => `${n2.toFixed(1)} Hz`, TerminalView = class {
+  svg;
+  gauge;
+  controls;
+  find;
+  // What is drawn now, so only changes are redrawn. Never used to decide anything.
+  head = null;
+  constructor(place, actions) {
+    this.controls = new Controls(actions), place.innerHTML = `<style>${terminal_default}</style><div class="terminal">
+      <header><div><p>Tuned</p><p class="count"></p></div><div class="menu notched"></div><div><p>String</p><p class="which"></p></div></header>
+      <div class="order"><p id="advice"></p></div>
+      <div class="stage corners">
+        <svg id="picture" role="group" aria-label="Tuning head" viewBox="${CROP3.x} ${CROP3.y} ${CROP3.width} ${CROP3.height}"></svg>
+        <div role="group" aria-label="Pitch">
+          <div class="name"><i></i><i></i><i></i><p class="note"></p><i></i><i></i><i></i></div>
+          <p class="status notched"></p><p class="when"></p>
+          <div class="dial">${dial()}<span class="top">+${END_CENTS2}</span><span class="bottom">\u2212${END_CENTS2}</span><span class="ask">?</span></div>
+          <div class="numbers"><p class="heard"></p><p class="target"></p></div>
+        </div>
+      </div>
+      <footer><p id="caption" role="status"></p><div class="buttons"></div></footer>
+      <svg class="glass" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <clipPath id="tube" clipPathUnits="objectBoundingBox"><path transform="scale(.01)" d="${TUBE}"/></clipPath><path d="${TUBE}"/></svg>
+    </div>`, this.find = (css) => place.querySelector(css), this.svg = place.querySelector("svg"), this.gauge = this.find('[aria-label="Pitch"]'), this.find(".menu").append(this.controls.menu), this.find(".buttons").append(this.controls.start, this.controls.again), chooseByTouch(this.svg, actions);
+  }
+  show(s) {
+    let { instrument, progress } = s, now2 = shown(s.heard), string = progress.requested, target = instrument.strings[string];
+    this.controls.show(s), s.head !== this.head && this.draw(instrument, s.head), this.mark("chosen", (i) => i === string), this.mark("done", (i) => progress.done[i] ?? !1), this.mark("suspected", (i) => i === now2.last?.suspected), this.svg.querySelectorAll(".peg").forEach((e, i) => e.setAttribute("aria-pressed", String(i === string)));
+    let side = layout(instrument.strings.length, s.head)[string].side, look2 = `${now2.checkPeg ? "checkPeg" : now2.last?.look ?? "listening"} ${now2.live ? "live" : ""} gauge-${side}`;
+    this.svg.setAttribute("class", look2), this.gauge.className = `gauge here ${now2.last ? "read" : ""} ${look2}`;
+    let number = stringNumber(instrument, string), { advice, caption } = instructions(s, now2, `String ${number}, ${target.name}`);
+    say(this.find(".count"), `${progress.done.filter(Boolean).length} of ${instrument.strings.length}`), say(this.find(".which"), `${number} of ${instrument.strings.length}`), say(this.find(".note"), noteName(target.hz).join("")), say(this.find("#advice"), advice), this.find("#advice").classList.toggle("faded", !now2.live), this.find("#advice").classList.toggle("long", advice.length > 20), say(this.find("#caption"), caption), this.find("#caption").classList.toggle("long", caption.length > 60), this.reading(now2, s.listening, target.hz);
+  }
+  reading({ last: p, live, checkPeg, secondsAgo }, listening, target) {
+    let status = checkPeg ? "CHECK THE PEG" : p ? readingText(p) : { yes: "Listening\u2026", starting: "Starting\u2026", no: "Not listening" }[listening];
+    say(this.find(".status"), status), this.find(".status").classList.toggle("long", status.length > 16), say(this.find(".when"), p ? live ? Math.abs(p.cents) > END_CENTS2 ? "Off the gauge" : "Sounding now" : `Heard ${agoText(secondsAgo)}` : ""), say(this.find(".heard"), `Heard  ${p ? hz3(heardHz(target, p.cents)) : "\u2014"}`), say(this.find(".target"), `Target ${hz3(target)}`), this.find(".needle").style.transform = `rotate(${-(p?.needle ?? 0) * DIAL.spread}deg)`;
+  }
+  mark(css, test) {
+    this.svg.querySelectorAll("[data-string]").forEach((e) => e.classList.toggle(css, test(Number(e.dataset.string))));
+  }
+  /** Draws everything once. Later changes only alter it, so they can be animated. */
+  draw(instrument, head) {
+    this.head = head;
+    let places2 = layout(instrument.strings.length, head), outline = OUTLINES[head.shape], inline = head.shape === "inline", each = (make3) => places2.map(make3).join(""), strings = (css) => each((p, i) => `<path data-string="${i}" class="${css}" d="${stringLine(p)}"/>`);
+    this.svg.innerHTML = `
+      <clipPath id="inside"><path d="${outline}"/></clipPath>
+      <g clip-path="url(#inside)"><path class="rim" d="${outline}"/><path class="rim cover" d="${outline}"/></g>
+      ${measures(head)}
+      <path class="guide" d="${each((p) => inline ? "" : crosshair(p))}"/>
+      <path class="fret" d="${FRET_LINES}"/>
+      <circle class="dot" cx="${DOT.x}" cy="${DOT.y}" r="5"/>
+      <path class="outline" d="${outline}${NECK_EDGES}"/>
+      <rect class="outline" ${nutBox(11)} rx="3"/>
+      ${each((p, i) => `<g class="post" data-string="${i}"><circle cx="${p.postX}" cy="${p.postY}" r="${p.postRadius + 2.5}"/><path d="${hexagon2(p.postX, p.postY, p.postRadius + 0.5)}"/><circle class="inner" cx="${p.postX}" cy="${p.postY}" r="${p.postRadius * 0.58}"/></g>`)}
+      ${strings("string")}${strings("core")}${strings("touch")}
+      ${each((p, i) => peg3(p, stringNumber(instrument, i), instrument.strings[i].name, i, inline))}`;
+  }
+};
+function hexagon2(x, y, r) {
+  return `M${[0, 1, 2, 3, 4, 5].map((i) => `${(x + r * Math.sin(i * Math.PI / 3)).toFixed(1)} ${(y - r * Math.cos(i * Math.PI / 3)).toFixed(1)}`).join("L")}Z`;
+}
+function crosshair(p) {
+  let d = p.side === "left" ? -1 : 1, r = p.postRadius + 5, out = p.pegX + d * 29;
+  return `M${p.postX} ${p.postY - r}v-7M${p.postX} ${p.postY + r}v7M${p.postX - d * r} ${p.postY}h${-d * 6}M${out} ${p.pegY}h${d * 9}`;
+}
+function measures(head) {
+  let [left, right, y] = SPANS[head.shape], bottom = 544, plus = (x, y2) => `M${x - 7} ${y2}h14M${x} ${y2 - 7}v14`, ticks = (from, to, step, make3) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => make3(from + i * step)).join(""), ruler = (side) => {
+    let d = side === "left" ? -1 : 1, x = 180 + d * 74;
+    return `<g class="ruler ${side}"><path class="guide" d="M${x - d * 16} ${305}H${x + d * 6}M${x} ${308}V${bottom}${ticks(322, bottom - 8, 14.5, (y2) => `M${x} ${y2}h${d * 5}`)}${plus(180 + d * 92, 276)}"/>
+      <path class="arrow" d="M${x} ${305}l-2.6 8h5.2ZM${x} ${bottom}l-2.6 -8h5.2Z"/></g>`;
+  };
+  return `<path class="guide" d="M${left} ${y - 5}v${head.shape === "inline" ? 14 : 24}M${right} ${y - 5}v${head.shape === "inline" ? 14 : 24}M${left} ${y}H${right}M${(left + right) / 2} ${y - 5}v5"/>
+    <path class="arrow" d="M${left} ${y}l8 -2.6v5.2ZM${right} ${y}l-8 -2.6v5.2Z"/>
+    ${head.shape === "inline" ? "" : `<path class="guide" d="${plus(180, 62)}M${180} 98V238${ticks(106, 238, 11, (y2) => `M${176} ${y2}h8`)}M${173} 169h14"/>`}${ruler("left")}${ruler("right")}`;
+}
+function peg3(p, number, name2, i, crowded) {
+  let x = p.pegX + (p.side === "right" ? 6 : -6), y = p.pegY;
+  return `<g data-string="${i}" class="peg" role="button" tabindex="0" aria-label="String ${number}, ${name2}">
+    <circle class="ring" cx="${x}" cy="${y}" r="${crowded ? 20 : 25}"/><circle class="ring second" cx="${x}" cy="${y}" r="${crowded ? 23 : 29}"/>
+    <g transform="translate(${p.pegX} ${y}) rotate(${p.pegAngle}) scale(1 ${crowded ? 0.85 : 1})">
+      <path class="shaft" d="M10 -7H14V7H10M14 -4.5H27M14 4.5H27"/>
+      <path class="knob" d="M-14 -16H1.5Q4 -16 5 -13.5L10 -6V6L5 13.5Q4 16 1.5 16H-14Q-17 16 -19.5 11Q-24 0 -19.5 -11Q-17 -16 -14 -16Z"/></g>
+    <path class="tick" d="M${p.postX - 3.6} ${p.postY + 0.2}l2.6 2.8l4.7 -5.6"/>
+    <text x="${x}" y="${y + 6}" text-anchor="middle">${number}</text></g>`;
+}
+function dial() {
+  let { x, y, radius: r, spread } = DIAL, at = (v, radius) => {
+    let a = v * spread * Math.PI / 180;
+    return `${(x + radius * Math.cos(a)).toFixed(1)} ${(y - radius * Math.sin(a)).toFixed(1)}`;
+  }, marks = (cents, from, to) => cents.flatMap((c) => c ? [c, -c] : [c]).map((c) => `M${at(needle(c), from)}L${at(needle(c), to)}`).join("");
+  return `<svg viewBox="0 0 100 150" aria-hidden="true"><path class="arc" d="M${at(1, r)}A${r} ${r} 0 0 1 ${at(-1, r)}"/>
+    <path class="minor" d="${marks([5, 10, 50, 75], r - 17, r - 10)}"/><path class="major" d="${marks([0, 25, 100], r - 20, r + 3)}"/>
+    <g class="needle" style="transform-origin:${x}px ${y}px"><path d="M${x} ${y - 4.5}L${x + 54} ${y - 1.2}Q${x + 56} ${y} ${x + 54} ${y + 1.2}L${x} ${y + 4.5}Z"/><circle cx="${x}" cy="${y}" r="7"/></g></svg>`;
+}
+
+// src/tuner/views/text-view.ts
+var TextView = class {
+  controls;
+  caption = document.createElement("p");
+  constructor(place, actions) {
+    this.controls = new Controls(actions), this.caption.id = "caption", this.caption.setAttribute("role", "status"), place.append(this.controls.menu, this.caption, this.controls.again, this.controls.start);
+  }
+  show(s) {
+    this.controls.show(s);
+    let text2 = this.words(s);
+    this.caption.textContent !== text2 && (this.caption.textContent = text2);
+  }
+  words({ instrument, progress, heard, problem, mode }) {
+    let name2 = (i) => instrument.strings[i].name, wanted = name2(progress.requested);
+    if (problem) return problemText2(problem, `Pluck the ${wanted} string`, mode === "check");
+    if (progress.phase === "checking") return "Final check. Play each string once";
+    let { last: p, live, checkPeg } = shown(heard);
+    if (checkPeg) return `Check the peg. The pitch isn't changing. Are you turning the ${wanted} peg?`;
+    if (!live || !p) return progress.phase === "finished" ? "All strings are in tune" : `Listening\u2026 Pluck the ${wanted} string`;
+    if (p.look === "inTune") return "In tune";
+    let turn = p.turn === "tighten" ? "Too low: tighten" : "Too high: loosen";
+    return p.suspected === null ? `${turn}. ${Math.abs(p.cents).toFixed(0)} cents off` : `Is that the ${wanted} string? It sounds like ${name2(p.suspected)}. If it is the ${wanted} string: ${turn.toLowerCase()}, slowly.`;
+  }
+};
+
+// src/tuner/views/index.ts
+var VIEWS2 = {
+  headstock: (place, actions) => new HeadstockView(place, actions),
+  console: (place, actions) => new ConsoleView(place, actions),
+  terminal: (place, actions) => new TerminalView(place, actions),
+  neon: (place, actions) => new NeonView(place, actions),
+  text: (place, actions) => new TextView(place, actions)
+};
+
+// src/session/due.ts
+function due(s) {
+  if (s.checkAfter === "never") return !1;
+  if (s.checkAfter === "every" || !s.head) return !0;
+  let instrument = s.head.instrument.toLowerCase(), wait = s.checkAfter * 36e5, quiets = (c) => c !== null && c.instrument.toLowerCase() === instrument && c.at <= s.now && s.now - c.at < wait;
+  return !quiets(s.checked) && !quiets(s.skipped);
+}
+
+// src/session/conditions.ts
+var CONDITIONS = {
+  linkHeld: (s) => s.link !== null,
+  noHead: (s) => s.head === null,
+  linkBroken: (s) => s.link !== null && "problems" in s.link,
+  // Instruments are compared without case, as everywhere in the session.
+  otherInstrument: (s) => s.link !== null && "song" in s.link && s.head !== null && s.link.song.instrument.toLowerCase() !== s.head.instrument.toLowerCase(),
+  checkDue: (s) => due(s)
+};
+
+// src/session/flow.ts
+var ROUTES = {
+  open: [{ if: "linkHeld", go: "linkArrived" }, { if: "noHead", go: "choose" }, { go: "home" }],
+  toSong: [{ if: "checkDue", go: "checkFirst" }, { go: "song" }],
+  linkArrived: [{ if: "noHead", go: "choose" }, { if: "linkBroken", go: "linkProblem" }, { if: "otherInstrument", go: "warn" }, { go: "offer" }]
+}, ANYWHERE = {
+  link: { go: "linkArrived", do: ["holdLink"] },
+  changeHead: { go: "open", do: ["saveHead"] }
+}, FLOW = {
+  choose: { chose: { go: "open", do: ["saveHead"] }, back: [{ if: "noHead", go: "choose" }, { go: "home" }] },
+  home: { play: { go: "toSong", do: ["pickSong"] }, tune: { go: "tuneOnly" }, change: { go: "choose" } },
+  linkProblem: { ok: { go: "home", do: ["dropLink"] } },
+  warn: { anyway: { go: "offer" }, notNow: { go: "home", do: ["dropLink"] } },
+  offer: { accept: { go: "toSong", do: ["saveLinkedSong"] }, decline: { go: "home", do: ["dropLink"] } },
+  checkFirst: { passed: { go: "song", do: ["recordCheck"] }, skip: { go: "song", do: ["recordSkip"] } },
+  tuneOnly: { passed: { go: "home", do: ["recordCheck"] }, done: { go: "home" } },
+  song: { left: { go: "home" } }
+}, start = (walker) => follow(ROUTES.open, walker);
+function next(screen, event, walker) {
+  let own = (table) => Object.hasOwn(table, event) ? table[event] : void 0, rules = own(FLOW[screen]) ?? own(ANYWHERE);
+  return rules ? follow(rules, walker) : null;
+}
+function follow(rules, walker, depth = 0) {
+  if (depth > 8) throw new Error("The flow goes round in a circle.");
+  let rule = [rules].flat().find((r) => !r.if || walker.holds(r.if));
+  if (!rule) throw new Error("No rule applies.");
+  for (let effect of rule.do ?? []) walker.apply(effect);
+  return Object.hasOwn(ROUTES, rule.go) ? follow(ROUTES[rule.go], walker, depth + 1) : rule.go;
+}
+
+// src/session/songs-for.ts
+function songsFor(all, head, lastSong) {
+  if (!head) return { songs: [], carryOn: null };
+  let instrument = head.instrument.toLowerCase(), songs = all.filter((s) => s.instrument.toLowerCase() === instrument);
+  return { songs, carryOn: songs.find((s) => s.song === lastSong || s.id === lastSong) ?? songs[0] ?? null };
+}
+
+// src/session/controller.ts
+var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
+  parts;
+  publish;
+  screen;
+  link = null;
+  /** The song to play next. */
+  picked = null;
+  notSaved = !1;
+  tuner = null;
+  loading = null;
+  /** Only news from a check that started on this screen counts. */
+  checking = !1;
+  hidden = !1;
+  tunerFailed = !1;
+  /** Counts entries to a check, so a tuner that loads late sets up only the latest. */
+  entry = 0;
+  /** A song opened while the page was hidden starts when it's shown. */
+  startWhenShown = !1;
+  constructor(parts, publish) {
+    this.parts = parts, this.publish = publish;
+    let kept2 = parts.memory.head(), renamed = parts.heads.find((h) => kept2 !== null && h.formerly?.includes(kept2));
+    renamed && !parts.heads.some((h) => h.name === kept2) && parts.memory.setHead(renamed.name), this.screen = start(this.walker(null)), this.enter(this.screen), this.share();
+  }
+  send(event) {
+    let to = next(this.screen, event.name, this.walker(event));
+    if (to === null) return;
+    let from = this.screen;
+    this.screen = to, to !== from && (this.leave(from), this.enter(to)), this.share();
+  }
+  setCheckAfter(checkAfter) {
+    this.parts.memory.setCheckAfter(checkAfter), this.share();
+  }
+  removeSong(id) {
+    this.notSaved = !this.parts.songs.remove(id), this.share();
+  }
+  retryTuner() {
+    this.tunerFailed && CHECKS.includes(this.screen) && (this.tunerFailed = !1, this.enter(this.screen), this.share());
+  }
+  /** Only the part on screen listens. */
+  pageHidden() {
+    this.hidden = !0, this.onScreen()?.pageHidden();
+  }
+  pageShown() {
+    this.hidden = !1, CHECKS.includes(this.screen) ? this.tuner?.start() : this.screen === "song" && this.startWhenShown ? (this.startWhenShown = !1, this.parts.game.start()) : this.onScreen()?.pageShown();
+  }
+  heardFromGame(news) {
+    this.screen === "song" && news.screen === "songs" && this.send({ name: "left", data: {} });
+  }
+  heardFromTuner(news) {
+    this.checking && CHECKS.includes(this.screen) && news.progress.phase === "finished" && (this.checking = !1, this.send({ name: "passed", data: {} }));
+  }
+  walker(event) {
+    return { holds: (c) => CONDITIONS[c](this.state()), apply: (e) => this.apply(e, event) };
+  }
+  apply(effect, event) {
+    let data = event?.data ?? {}, { memory: memory2 } = this.parts, head = this.head();
+    switch (effect) {
+      case "saveHead":
+        data.head && (memory2.setHead(data.head), this.head() && this.tuner?.chooseHead(data.head));
+        break;
+      case "holdLink":
+        this.link = this.parts.read(data.text ?? "");
+        break;
+      case "dropLink":
+        this.link = null;
+        break;
+      case "pickSong":
+        this.picked = data.song ?? null;
+        break;
+      case "saveLinkedSong":
+        if (this.link && "song" in this.link) {
+          let { id, saved } = this.parts.songs.add(this.link.song);
+          this.picked = id, this.notSaved = !saved;
+        }
+        this.link = null;
+        break;
+      case "recordCheck":
+        head && memory2.setChecked({ at: this.parts.now(), instrument: head.instrument });
+        break;
+      case "recordSkip":
+        head && memory2.setSkipped({ at: this.parts.now(), instrument: head.instrument });
+        break;
+      default: {
+        let unhandled = effect;
+        throw new Error(`No effect ${String(unhandled)}`);
+      }
+    }
+  }
+  enter(screen) {
+    if (screen === "song" && this.picked && (this.parts.memory.setLastSong(this.parts.songs.list().find((s) => s.id === this.picked)?.song ?? this.picked), this.parts.game.openSong(this.picked), this.hidden ? this.startWhenShown = !0 : this.parts.game.start()), CHECKS.includes(screen)) {
+      this.checking = !1;
+      let mine = ++this.entry;
+      this.loading ??= this.parts.tuner(), this.loading.then((tuner) => {
+        if (this.tuner = tuner, this.screen !== screen || mine !== this.entry) return;
+        let head = this.head();
+        head && tuner.chooseHead(head.name), tuner.startCheck(), this.checking = !0, this.hidden || tuner.start();
+      }, () => {
+        this.loading = null, this.screen === screen && mine === this.entry && (this.tunerFailed = !0, this.share());
+      });
+    }
+  }
+  leave(screen) {
+    screen === "song" && (this.startWhenShown = !1, this.parts.game.leave(), this.parts.game.release()), CHECKS.includes(screen) && (this.checking = !1, this.tunerFailed = !1, this.entry++, this.tuner?.release());
+  }
+  onScreen() {
+    return this.screen === "song" ? this.parts.game : CHECKS.includes(this.screen) ? this.tuner : null;
+  }
+  head() {
+    let name2 = this.parts.memory.head();
+    return this.parts.heads.find((h) => h.name === name2) ?? null;
+  }
+  state() {
+    let { memory: memory2 } = this.parts;
+    return { head: this.head(), link: this.link, checked: memory2.checked(), skipped: memory2.skipped(), checkAfter: memory2.checkAfter(), now: this.parts.now() };
+  }
+  share() {
+    let head = this.head(), { songs, carryOn } = songsFor(this.parts.songs.list(), head, this.parts.memory.lastSong());
+    this.publish({ screen: this.screen, heads: this.parts.heads, head, songs, carryOn, link: this.link, checkAfter: this.parts.memory.checkAfter(), notSaved: this.notSaved, tunerFailed: this.tunerFailed });
+  }
+};
+
+// src/session/memory.ts
+function memory(store) {
+  let kept2 = /* @__PURE__ */ new Map(), read = (key2) => {
+    if (kept2.has(key2)) return kept2.get(key2);
+    try {
+      return store.read(key2);
+    } catch {
+      return null;
+    }
+  }, write = (key2, value) => {
+    kept2.set(key2, value);
+    try {
+      store.write(key2, value);
+    } catch {
+    }
+  }, json = (key2) => {
+    let t = read(key2);
+    try {
+      return t === null ? null : JSON.parse(t);
+    } catch {
+      return null;
+    }
+  }, checked = (key2) => {
+    let c = json(key2);
+    return c && typeof c == "object" && Number.isFinite(c.at) && typeof c.instrument == "string" ? { at: c.at, instrument: c.instrument } : null;
+  };
+  return {
+    head: () => read("head"),
+    setHead: (name2) => write("head", name2),
+    checked: () => checked("checked"),
+    setChecked: (c) => write("checked", JSON.stringify(c)),
+    skipped: () => checked("skipped"),
+    setSkipped: (c) => write("skipped", JSON.stringify(c)),
+    checkAfter: () => {
+      let c = json("checkAfter");
+      return c === "every" || c === "never" || typeof c == "number" && Number.isFinite(c) && c > 0 ? c : 4;
+    },
+    setCheckAfter: (c) => write("checkAfter", JSON.stringify(c)),
+    lastSong: () => read("lastSong"),
+    setLastSong: (id) => write("lastSong", id)
+  };
+}
+
+// src/session/records.ts
+var SCORER = 1;
+function playNews(r) {
+  return {
+    play: r.play,
+    began: r.began,
+    song: songKey(r.song),
+    version: versionOf(r.song),
+    tempo: r.song.tempo,
+    notes: r.song.notes.length,
+    speed: r.round.mode === "waits" ? 0 : r.round.speed,
+    chosen: r.chosen,
+    done: r.done,
+    score: r.score,
+    scorer: SCORER,
+    seconds: r.seconds,
+    ...r.counts
+  };
+}
+
+// src/session/views/bodies.ts
+var n = (x) => +x.toFixed(1), BODIES = {
+  acoustic: {
+    nut: 6,
+    end: 8.3,
+    neckEnd: 104,
+    scale: 153,
+    frets: 20,
+    dots: [3, 5, 7, 9, 12, 15, 17],
+    spread: 7.6,
+    half: 48.5,
+    bottom: 201,
+    joint: [83, 83],
+    outline: "H-14C-28 83-36.5 88-36.5 100C-36.5 110-30 114-30 123C-30 137-48.5 145-48.5 168C-48.5 190-28 201 0 201C28 201 48.5 190 48.5 168C48.5 145 30 137 30 123C30 114 36.5 110 36.5 100C36.5 88 28 83 14 83",
+    fine: '<circle cy="118" r="17"/><path d="M-9.5 153H9.5"/>',
+    parts: '<circle cy="118" r="14"/><path d="M-19 149.5H19L21 157.5C12 157.5 8 162.5 0 162.5C-8 162.5-12 157.5-21 157.5Z"/><path class="pins" d="M-7.5 157h0M-4.5 157h0M-1.5 157h0M1.5 157h0M4.5 157h0M7.5 157h0"/>'
+  },
+  electric: {
+    nut: 6.5,
+    end: 9,
+    neckEnd: 124,
+    scale: 172,
+    frets: 22,
+    dots: [3, 5, 7, 9, 12, 15, 17, 19, 21],
+    spread: 7.4,
+    half: 46.5,
+    bottom: 210,
+    joint: [106, 118],
+    outline: "C-12 109-17 109.5-21 106C-26 102-25 92-27.5 88.5C-30 85-35.5 85-38.5 89C-42 93.5-41 104-38.5 112C-36 121-31 127-32 137C-33 151-46 164-46.5 184C-47 203-31 210.5-3 210.5H3C31 210.5 47 203 46 184C45 166 35 156 33.5 144C32 134 40 126 40 116C40 108 38 102 34.5 102.5C30 103 29 111 25 116C21 121 13 122 9 118",
+    fine: '<path d="M-9 113C-14 112-16.5 115-17 120C-18 134-23 144-22.5 156C-22 166-17 171-10 172H11C22 173 28 184 37 186C42 186 40 176 38 166C35 152 34 140 36 128C38 118 35 108 32 110C29 114 22 125 12 125H9.1"/>',
+    parts: '<rect x="-10.5" y="128" width="21" height="5.5" rx="2.7"/><rect x="-10" y="155" width="20" height="10" rx="1.5"/><rect x="-10.5" y="170" width="21" height="10" rx="1"/><circle cx="17" cy="164" r="3"/><circle cx="27" cy="169" r="3"/><circle cx="35" cy="177" r="3"/>'
+  },
+  ukulele: {
+    nut: 6.6,
+    end: 9.5,
+    neckEnd: 97,
+    scale: 148,
+    frets: 18,
+    dots: [5, 7, 10, 12],
+    spread: 8,
+    half: 43,
+    bottom: 190,
+    joint: [80, 80],
+    outline: "H-13C-25 80-31.5 86-31.5 98C-31.5 108-26 112-26 121C-26 133-43 139-43 160C-43 180-25 190 0 190C25 190 43 180 43 160C43 139 26 133 26 121C26 112 31.5 108 31.5 98C31.5 86 25 80 13 80",
+    fine: '<path d="M-10.5 148H10.5"/>',
+    parts: '<circle cy="113.5" r="12.5"/><rect x="-17.5" y="145" width="35" height="9.5" rx="1"/>'
+  }
+}, PLAIN = { nut: 6.5, end: 9, neckEnd: 160, scale: 222, frets: 22, dots: [3, 5, 7, 9, 12, 15, 17, 19, 21], spread: 7.4, half: 12, bottom: 160, joint: [160, 160], outline: "", fine: "", parts: "" };
+function headOnNeck(nutWidth) {
+  let s = nutWidth / 100;
+  return { transform: `scale(${+s.toFixed(4)}) translate(${-180} ${-300})`, at: (x, y) => [n((x - 180) * s), n((y - 300) * s)] };
+}
+function drawing(body, head, { headOnly = !1 } = {}) {
+  let b = BODIES[body] ?? PLAIN, nut = b.nut, end = b.end, half = (y) => n(nut + (end - nut) * y / b.neckEnd), count2 = head ? head.left.length + head.right.length : 0, parts = head && count2 > 1 ? headParts(count2, head) : null, on = headOnNeck(2 * nut), fretY = (k) => n(b.scale * (1 - 2 ** (-k / 12))), frets = "", dots = "";
+  for (let k = 1; k <= b.frets; k++) frets += `M${-half(fretY(k))} ${fretY(k)}H${half(fretY(k))}`;
+  for (let k of b.dots) {
+    let y = n((fretY(k - 1) + fretY(k)) / 2), x = k % 12 ? [0] : [-half(y) / 2, half(y) / 2];
+    dots += x.map((cx) => `M${n(cx)} ${y}h0`).join("");
+  }
+  let strings = "", pegs = "", top = -8, wide = headOnly ? nut : b.half;
+  if (parts) {
+    for (let v of parts.outline.matchAll(/(-?[\d.]+) (-?[\d.]+)/g)) {
+      let [x, y] = on.at(+v[1], +v[2]);
+      top = Math.min(top, y), wide = Math.max(wide, Math.abs(x));
+    }
+    parts.places.forEach((p, i) => {
+      let [sx, sy] = on.at(p.stringX, p.postY), [px, py] = on.at(p.postX, p.postY), [kx, ky] = on.at(p.pegX, p.pegY), at = count2 > 1 ? i / (count2 - 1) * 2 - 1 : 0;
+      strings += `M${sx} ${sy}L${n(at * nut * 0.84)} 0L${n(at * b.spread)} ${n(b.scale)}`;
+      let turn = `translate(${kx} ${ky}) rotate(${p.pegAngle})`;
+      pegs += `<g class="peg" data-string="${i}" data-side="${p.side}"><circle cx="${px}" cy="${py}" r="1.1"/><g transform="${turn}"><ellipse rx="1.5" ry="2.1"/><path d="M1.5 0H2.9"/></g></g>`, top = Math.min(top, ky - 2.5), wide = Math.max(wide, Math.abs(kx) + 2.5);
+    });
+  }
+  let [jl, jr] = b.joint, pad = 3, w = n(wide + pad), bottom = headOnly ? 4 * nut : b.bottom, outline = b.outline && `<path d="M${-half(jl)} ${jl}${b.outline}L${half(jr)} ${jr}"/>`;
+  return `<svg class="drawing" viewBox="${-w} ${n(top - pad)} ${2 * w} ${n(bottom - top + 2 * pad)}" aria-hidden="true" focusable="false"><g fill="none" stroke-linejoin="round" stroke-linecap="round">` + (headOnly ? "" : `<g class="body ${b === PLAIN ? "plain" : body}">${outline}<g class="fine">${b.fine}</g>${b.parts}</g>`) + `<path class="frets" d="${frets}"/><path class="dots" d="${dots}"/><path class="neck" d="M${-n(nut)} 0L${-n(end)} ${b.neckEnd}H${n(end)}L${n(nut)} 0Z"/>` + (parts ? `<g class="head" data-shape="${head.shape}"><path transform="${on.transform}" d="${parts.outline}"/>${pegs}</g>` : `<path class="head" d="M${-n(nut)} 0L${-n(nut * 1.2)} ${n(-nut * 4)}H${n(nut * 1.2)}L${n(nut)} 0"/>`) + `<path class="strings" d="${strings}"/></g></svg>`;
+}
+
+// src/session/views/choose.css
+var choose_default = `/* The choose screen: cards the shape of playing cards, in folders, one per instrument, all in one row or
+   a row per instrument (.stacked). choose.ts measures the room and sets --w, each card's width. */
+.session.choose{display:flex;flex-direction:column;height:calc(100dvh - 24px)}
+.session .deck{flex:1 1 auto;min-height:0;margin-top:2px;padding:6px 0 4px;display:flex;align-items:flex-start;justify-content:center;gap:var(--gap)}
+.session .deck.stacked{flex-direction:column;align-items:center;justify-content:flex-start;gap:var(--rowGap)}
+.session .folder{display:flex;gap:var(--gap)}
+.session .slot{position:relative;flex:0 0 var(--w);width:var(--w);height:calc(var(--w) * 88 / 63 + var(--tabH));display:flex;padding-bottom:var(--tabH)}
+.session .card{position:relative;flex:1;min-width:0;min-height:0;display:grid;grid-template-rows:minmax(0,1fr) auto;justify-items:center;gap:0;padding:6px 4px 4px;
+  border-radius:var(--round);border:0;background:none;font-size:20px}
+/* The card and its tab, as one shape behind them, sized from the page (choose.ts). */
+.session .outline{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.session .outline path{fill:var(--panel);stroke:var(--edge);stroke-width:2px}
+/* The headstock chosen now glows, card and tab together. */
+.session .slot.chosen .outline path{stroke:var(--accent)}
+.session .slot.chosen .outline{filter:drop-shadow(0 0 var(--glow) var(--accent))}
+/* The drawings (bodies.ts): main lines, then fine ones, a little heavier on a large screen. */
+.session .card .drawing{width:100%;height:100%;min-height:0;stroke:var(--line);stroke-width:max(1.5px,.25vh)}
+.session .drawing *{vector-effect:non-scaling-stroke}
+.session .drawing .strings,.session .drawing .frets,.session .drawing .fine{stroke:var(--faint);stroke-width:max(.75px,.12vh)}
+.session .drawing .peg{stroke-width:max(1.1px,.18vh)}
+.session .drawing .dots,.session .drawing .pins{stroke:var(--faint);stroke-width:max(2px,.3vh)}
+.session .card .label{line-height:1.15}
+/* A folder's name hangs from its first card: its outline is the card's. */
+/* Laid out from the font by choose.ts: the same gap above the capitals, below the baseline and left of
+   the first letter, as on a printed file tab. Its top is the card's bottom edge. */
+.session .tab{position:absolute;left:0;bottom:0;padding:0;color:var(--ink);font:600 18px var(--font);white-space:nowrap}
+/* Where the font can't be measured: plain, even spacing. */
+.session .tab.plain{line-height:1.2;padding:.45em .6em .5em}
+.session .deck button:focus-visible{outline-offset:-6px}
+@media(max-width:520px){.session .card{font-size:17px}.session .tab{font-size:16px}}
+`;
+
+// src/session/views/deck.ts
+var headLabel = (name2) => /\(([^()]+)\)\s*$/.exec(name2)?.[1] ?? name2;
+function deck(heads2, chosen, stacked) {
+  let byInstrument = /* @__PURE__ */ new Map();
+  for (let h of heads2) byInstrument.set(h.instrument, [...byInstrument.get(h.instrument) ?? [], h]);
+  let instruments2 = [...byInstrument.keys()], inFront = chosen && byInstrument.has(chosen.instrument) ? chosen.instrument : instruments2[0];
+  return { groups: (stacked ? instruments2 : [...instruments2.filter((i) => i !== inFront), ...instruments2.filter((i) => i === inFront)]).map((instrument) => ({ instrument, heads: byInstrument.get(instrument) })) };
+}
+var CARD = 63 / 88, SMALLEST = 150;
+function fit({ width, height, counts, gap, rowGap, tabHeight }) {
+  let all = counts.reduce((a, b) => a + b, 0), most = Math.max(1, ...counts), rows = counts.length, row = Math.min((height - tabHeight) * CARD, (width - (all - 1) * gap) / all), stacked = Math.min((height - rows * tabHeight - (rows - 1) * rowGap) / rows * CARD, (width - (most - 1) * gap) / most);
+  return row < SMALLEST && stacked > row ? { stacked: !0, card: Math.max(0, Math.floor(stacked)) } : { stacked: !1, card: Math.max(0, Math.floor(row)) };
+}
+function folder({ width, height, tab, tabHeight, round: round2 }) {
+  let right = width - 1, bottom = height - 1, card = height - tabHeight, r = Math.max(0, Math.min(round2, (card - 1) / 2, (width - 2) / 2)), t = Math.max(0, Math.min(round2, tabHeight / 2, tab / 2));
+  tab = Math.min(tab, right - r - t);
+  let arc = (radius, x, y, inward = !1) => `A${radius} ${radius} 0 0 ${inward ? 0 : 1} ${x} ${y}`, start2 = `M${1 + r} 1H${right - r}${arc(r, right, 1 + r)}V${card - r}${arc(r, right - r, card)}`, end = `${arc(tab ? t : r, 1, (tab ? bottom : card) - (tab ? t : r))}V${1 + r}${arc(r, 1 + r, 1)}Z`;
+  return tab ? `${start2}H${tab + t}${arc(t, tab, card + t, !0)}V${bottom - t}${arc(t, tab - t, bottom)}H${1 + t}${end}` : `${start2}H${1 + r}${end}`;
+}
+function tabPlace({ cap, ascent, inkLeft, inkWidth, round: round2 }) {
+  let gap = Math.round(cap * 0.7), height = 2 * gap + cap + 1, corner = Math.min(round2, height / 2);
+  return { gap, height, width: 1 + 2 * gap + inkWidth + corner, top: gap - (ascent - cap), left: 1 + gap + inkLeft };
+}
+
+// src/session/views/choose.ts
+var GAP = 10, ROW_GAP = 12;
+function ink(tab) {
+  try {
+    let style = getComputedStyle(tab), pen = new OffscreenCanvas(1, 1).getContext("2d");
+    pen.font = style.font;
+    let text2 = style.textTransform === "uppercase" ? tab.textContent.toUpperCase() : tab.textContent, m = pen.measureText(text2), found = {
+      cap: pen.measureText("H").actualBoundingBoxAscent,
+      ascent: m.fontBoundingBoxAscent,
+      descent: m.fontBoundingBoxDescent,
+      inkLeft: m.actualBoundingBoxLeft,
+      inkWidth: m.actualBoundingBoxLeft + m.actualBoundingBoxRight
+    };
+    return Object.values(found).every(Number.isFinite) && found.cap > 0 ? found : null;
+  } catch {
+    return null;
+  }
+}
+var stopLast = null;
+function chooser(s, choose) {
+  let row = document.createElement("div");
+  row.className = "deck", row.style.setProperty("--gap", `${GAP}px`), row.style.setProperty("--rowGap", `${ROW_GAP}px`);
+  let laidOut = "", cards = () => [...row.querySelectorAll(".card")], reachable = (card) => {
+    for (let c of card.closest(".folder").querySelectorAll(".card")) c.tabIndex = c === card ? 0 : -1;
+  }, draw = (stacked) => {
+    let focused = document.activeElement instanceof HTMLElement && row.contains(document.activeElement) ? document.activeElement.getAttribute("aria-label") : null;
+    row.replaceChildren(...deck(s.heads, s.head, stacked).groups.map((group) => {
+      let box = document.createElement("div");
+      box.className = "folder", box.setAttribute("role", "group"), box.setAttribute("aria-label", group.instrument);
+      let made = group.heads.map((h, j) => {
+        let slot = document.createElement("div"), card = document.createElement("button"), label = headLabel(h.name);
+        if (slot.className = h.name === s.head?.name ? "slot chosen" : "slot", slot.innerHTML = '<svg class="outline" aria-hidden="true" focusable="false"><path/></svg>', j === 0) {
+          let tab = document.createElement("span");
+          tab.className = "tab", tab.setAttribute("aria-hidden", "true"), tab.textContent = group.instrument, slot.append(tab);
+        }
+        card.className = "card", card.setAttribute("aria-label", h.name), h.name === s.head?.name && card.setAttribute("aria-current", "true"), card.innerHTML = drawing(h.body ?? "", h);
+        let words = document.createElement("span");
+        return words.className = "label", words.textContent = label, card.append(words), card.onclick = () => choose(h), card.onfocus = () => reachable(card), slot.append(card), { slot, card, chosen: h.name === s.head?.name };
+      });
+      return box.append(...made.map((m) => m.slot)), reachable((made.find((m) => m.chosen) ?? made[0]).card), box;
+    })), focused && cards().find((c) => c.getAttribute("aria-label") === focused)?.focus();
+  }, outline = () => {
+    for (let slot of row.querySelectorAll(".slot")) {
+      let style = getComputedStyle(slot), tab = slot.querySelector(".tab"), size = slot.getBoundingClientRect();
+      slot.querySelector("path").setAttribute("d", folder({
+        width: size.width,
+        height: size.height,
+        tab: tab ? parseFloat(tab.dataset.right) : 0,
+        tabHeight: parseFloat(style.paddingBottom) || 0,
+        round: parseFloat(style.getPropertyValue("--round")) || 0
+      }));
+    }
+  }, layOut = () => {
+    if (!row.isConnected) return;
+    let counts = deck(s.heads, s.head, !0).groups.map((g) => g.heads.length), round2 = parseFloat(getComputedStyle(row).getPropertyValue("--round")) || 0, tabs = [...row.querySelectorAll(".tab")], measured = tabs.map(ink), plain = measured.some((i) => !i);
+    for (let tab of tabs)
+      tab.classList.toggle("plain", plain), plain && tab.removeAttribute("style");
+    let tallest = plain ? Math.max(0, ...tabs.map((t) => t.offsetHeight + 1)) : Math.max(0, ...measured.map((i) => tabPlace({ ...i, round: round2 }).height));
+    row.style.setProperty("--tabH", `${tallest}px`);
+    let style = getComputedStyle(row), px = (...names) => names.reduce((sum, n2) => sum + (parseFloat(style.getPropertyValue(n2)) || 0), 0), { stacked, card } = fit({
+      width: row.clientWidth - px("padding-left", "padding-right"),
+      height: row.clientHeight - px("padding-top", "padding-bottom"),
+      counts,
+      gap: GAP,
+      rowGap: ROW_GAP,
+      tabHeight: tallest
+    });
+    laidOut !== String(stacked) && (laidOut = String(stacked), draw(stacked));
+    for (let tab of row.querySelectorAll(".tab")) {
+      let i = plain ? null : ink(tab);
+      if (!i) {
+        tab.classList.add("plain"), tab.dataset.right = String(tab.offsetWidth + round2);
+        continue;
+      }
+      let at = tabPlace({ ...i, round: round2 });
+      tab.style.lineHeight = `${i.ascent + i.descent}px`, tab.style.paddingTop = `${at.top}px`, tab.style.paddingLeft = `${at.left}px`, tab.style.height = `${at.height}px`, tab.dataset.right = String(at.width);
+    }
+    row.classList.toggle("stacked", stacked), row.style.setProperty("--w", `${card}px`), outline();
+  };
+  row.addEventListener("keydown", (e) => {
+    let way = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key], from = document.activeElement, all = cards();
+    if (!way || !all.includes(from)) return;
+    e.preventDefault();
+    let at = from.getBoundingClientRect(), mid = (r) => r.left + r.width / 2, [dx, dy] = way, sameRow = (r) => Math.abs(r.top - at.top) < at.height / 2;
+    all.map((c) => ({ c, r: c.getBoundingClientRect() })).filter(({ r }) => dy ? !sameRow(r) && Math.sign(r.top - at.top) === dy : sameRow(r) && Math.sign(mid(r) - mid(at)) === dx).sort((a, b) => Math.abs(a.r.top - at.top) - Math.abs(b.r.top - at.top) || Math.abs(mid(a.r) - mid(at)) - Math.abs(mid(b.r) - mid(at)))[0]?.c.focus();
+  }), stopLast?.();
+  let sizes = new ResizeObserver(() => watching()), looks = new MutationObserver(() => watching()), stop = () => {
+    sizes.disconnect(), looks.disconnect(), stopLast === stop && (stopLast = null);
+  }, watching = () => {
+    row.isConnected ? layOut() : stop();
+  };
+  return stopLast = stop, sizes.observe(row), looks.observe(document.documentElement, { attributes: !0, attributeFilter: ["style", "class"] }), draw(!1), laidOut = "false", { element: row, settle: layOut };
+}
+
+// src/session/views/words.ts
+var count = (n2, what) => `${n2} ${what}${n2 === 1 ? "" : "s"}`;
+function linkProblemText(p) {
+  let bar = "bar" in p ? p.bar === 0 ? "The pickup bar" : `Bar ${p.bar}` : "";
+  switch (p.kind) {
+    case "noNotes":
+      return "The link has no notes.";
+    case "version":
+      return "The link isn't a version 1 song. It should start with v=1.";
+    case "instrument":
+      return `"${p.found}" isn't an instrument this game knows.`;
+    case "setting":
+      return `"${p.found}" doesn't work for ${p.name}.`;
+    case "unreadable":
+      return `${bar}: "${p.found}" can't be read. A note looks like 6-5:1.`;
+    case "noSuchString":
+      return `${bar}: ${p.found} uses a string this instrument doesn't have.`;
+    case "noSuchFret":
+      return `${bar}: ${p.found} uses a fret above 24.`;
+    case "stringTwice":
+      return `${bar}: ${p.found} uses a string that's already in the same chord.`;
+    case "barLength":
+      return `${bar} has ${count(p.found, "beat")} instead of ${p.expected}.`;
+  }
+}
+var otherInstrumentText = (song, playing) => `This song is for ${song.toLowerCase()}. You're playing ${playing.toLowerCase()}.`;
+function offerText({ instrument, notes, tempo, length, beatsPerBar, pickup }) {
+  return `${instrument}, ${count(Math.round((length - pickup) / beatsPerBar), "bar")}, ${count(notes.length, "note")}, ${tempo} beats a minute`;
+}
+var FRACTIONS = [[1, 4], [1, 2], [3, 4]];
+function speedText(speed2) {
+  if (Math.abs(speed2 - 1) < 5e-3) return "full speed";
+  let f = FRACTIONS.find(([n2, d]) => Math.abs(speed2 - n2 / d) < 5e-3);
+  return f ? `${f[0]}/${f[1]} speed` : `${Math.round(speed2 * 100)}% speed`;
+}
+var bestText = ({ score, speed: speed2 }) => `Best: ${Math.round(score)}% ${speed2 > 0 ? `at ${speedText(speed2)}` : "with the notes waiting"}`, fretText = ({ low, high }) => high === 0 ? "open strings" : low === high ? `fret ${low}` : `frets ${low}\u2013${high}`, capital = (s) => s.charAt(0).toUpperCase() + s.slice(1);
+function songLine({ best: best2, chords, frets }) {
+  let shape = capital([chords > 0 && count(chords, "chord"), fretText(frets)].filter(Boolean).join(", "));
+  return [best2 && bestText(best2), shape].filter(Boolean).join(" \xB7 ");
+}
+
+// src/session/views/home.ts
+var homeRows = (songs) => songs.map((x) => ({ id: x.id, title: x.title, line: songLine(x), removable: !x.builtIn })), carryOnLine = (x) => x.best ? bestText(x.best) : "", HOLD = 600, DRIFT = 10;
+function el(tag, cls = "", ...children) {
+  let e = document.createElement(tag);
+  return cls && (e.className = cls), e.append(...children.filter((c) => c !== null && c !== !1 && c !== void 0 && c !== "")), e;
+}
+function headIcon(head) {
+  let box = el("span", "head-icon");
+  return box.innerHTML = drawing("", head, { headOnly: !0 }), box;
+}
+var line = (text2) => text2 && el("span", "progress", ...text2.split(" \xB7 ").flatMap((part, i, all) => [i ? " " : "", el("span", "", i < all.length - 1 ? `${part} \xB7` : part)])), PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5v17L21 12Z"/></svg>';
+function carryOnCard(x, play) {
+  let sign = el("span", "play-sign");
+  sign.innerHTML = PLAY;
+  let b = el("button", "carry-on", sign, el("span", "words", el("span", "title", `Carry on with ${x.title}`), line(carryOnLine(x))));
+  return b.onclick = () => play(x.id), b;
+}
+function songList(rows, play, remove) {
+  return el("ul", "songs", ...rows.map((r) => songRow(r, play, remove)));
+}
+function songRow(r, play, remove) {
+  let li = el("li"), open = el("button", "song", el("b", "", r.title), line(r.line)), held = !1;
+  open.onclick = () => {
+    held ? held = !1 : play(r.id);
+  }, li.append(open);
+  let offer = r.removable && el("button", "offer-remove", "Remove"), ask = () => {
+    if (!offer || li.classList.contains("asking")) return;
+    li.classList.add("asking");
+    let pressed = !1, counts = (e) => pressed || e.detail === 0, yes = el("button", "remove", "Remove"), no = el("button", "", "Cancel");
+    yes.setAttribute("aria-label", `Remove ${r.title}`), yes.onclick = (e) => {
+      counts(e) && remove(r.id);
+    };
+    let back = () => {
+      li.classList.remove("asking"), held = !1, li.replaceChildren(open, offer), open.focus({ preventScroll: !0 });
+    };
+    no.onclick = (e) => {
+      counts(e) && back();
+    };
+    let box = el("div", "confirm", el("span", "", `Remove ${r.title}?`), yes, no);
+    box.addEventListener("pointerdown", () => {
+      pressed = !0;
+    }), box.addEventListener("keydown", (e) => {
+      e.key === "Escape" && back();
+    }), li.replaceChildren(box), no.focus({ preventScroll: !0 });
+  };
+  offer && (offer.setAttribute("aria-label", `Remove ${r.title}`), offer.onclick = ask, li.append(offer));
+  let timer, from = { x: 0, y: 0 }, stop = () => clearTimeout(timer);
+  open.addEventListener("pointerdown", (e) => {
+    held = !1, stop(), e.button === 0 && (from = { x: e.clientX, y: e.clientY }, timer = setTimeout(() => {
+      held = !0, ask();
+    }, HOLD));
+  }), open.addEventListener("pointermove", (e) => {
+    Math.hypot(e.clientX - from.x, e.clientY - from.y) > DRIFT && stop();
+  });
+  for (let name2 of ["pointerup", "pointercancel", "pointerleave"]) open.addEventListener(name2, stop);
+  return open.addEventListener("contextmenu", (e) => {
+    e.preventDefault(), stop(), held = !0, ask();
+  }), li;
+}
+function addBox(add) {
+  let link = el("textarea"), id = "add-link";
+  link.id = id, link.rows = 1, link.required = !0, link.inputMode = "url", link.autocomplete = "off", link.spellcheck = !1, link.setAttribute("autocapitalize", "off");
+  let label = el("label", "", "Add a song from a link");
+  label.htmlFor = id;
+  let how = el("a", "how", "How to add");
+  how.href = "song-links.txt", how.target = "_blank", how.rel = "noopener";
+  let form = el("form", "add", label, link, el("button", "", "Add"), how), grow = () => {
+    link.style.height = "", link.scrollHeight > link.clientHeight && (link.style.height = `${link.scrollHeight + link.offsetHeight - link.clientHeight}px`);
+  };
+  return link.addEventListener("input", grow), link.addEventListener("keydown", (e) => {
+    e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.preventDefault(), form.requestSubmit());
+  }), form.onsubmit = (e) => {
+    e.preventDefault(), add(link.value);
+  }, form;
+}
+
+// src/session/views/session.css
+var session_default = `/* Colours, type and glow come from shared/themes.ts, so nothing here belongs to one look. Read from a
+   few feet away: big text, big buttons. Room is left for the settings gear: bottom right upright, top right on its side. */
+.session{width:100%;max-width:900px;margin:auto;padding-bottom:56px;text-transform:var(--letters)}
+@media(orientation:landscape){.session{padding:0 52px 0 0}}
+.session header{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;padding-bottom:10px;background:var(--strip) 0 100%/100% 5px no-repeat}
+.session h1{font-size:32px;line-height:1.15;margin:0;overflow-wrap:anywhere;flex:1 1 12em}
+.session p{margin:.5em 0;font-size:20px}
+.session p.big{font-size:26px;line-height:1.3}
+.session button{font:600 21px var(--font);text-transform:inherit;min-height:58px;padding:0 26px;border-radius:var(--pressRound);border:2px solid var(--faint);background:none;color:var(--ink)}
+.session button.main{background:var(--accent);border-color:var(--accent);color:var(--noteInk);box-shadow:0 0 var(--glow) var(--accent)}
+.session button:focus-visible,.session textarea:focus-visible,.session a:focus-visible{outline:3px solid var(--good);outline-offset:2px}
+.session .buttons{display:flex;flex-wrap:wrap;gap:12px;margin:16px 0;align-items:stretch}
+.session .quiet{font-size:18px;padding:0 18px}
+.session .problems{list-style:none;padding:0;margin:12px 0;display:grid;gap:8px}
+.session .problems li{background:var(--panel);padding:12px 16px;border-radius:8px;overflow-wrap:anywhere;font-size:18px}
+.session .warning{color:var(--note)}
+/* Home, as in the mock-up: the headstock at the top, with Change beside it and Tune at the far end.
+   On its side, Carry on and the link box on the left, and the songs on the right, scrolling if there
+   are many; nothing else may need scrolling. Upright, one column: Carry on, the box, then the songs. */
+.session.home{max-width:1180px}
+.session .home-top h1{flex:0 1 auto}
+.session .home-top .tune{margin-left:auto}
+.session .home-top button{min-height:50px}
+.session .home-top .quiet{min-height:42px}
+.session .head-icon{flex:none;display:block;width:34px;height:48px}
+.session .head-icon svg{display:block;width:100%;height:100%;stroke:var(--line);stroke-width:1.5px}
+.session .home{display:grid;gap:12px;margin-top:12px;grid-template-columns:minmax(0,1fr)}
+.session .start{display:flex;flex-direction:column;gap:12px}
+.session .carry-on{display:flex;align-items:center;gap:16px;min-height:96px;padding:12px 18px;text-align:start;
+  border-radius:var(--round);border:3px solid var(--accent);background:var(--panel);box-shadow:0 0 var(--glow) var(--accent)}
+.session .play-sign{flex:none;display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:var(--accent)}
+.session .play-sign svg{width:26px;height:26px;margin-left:4px;fill:var(--noteInk)}
+.session .carry-on .words{display:grid;gap:2px;min-width:0}
+.session .carry-on .title{font-size:24px;line-height:1.15;overflow-wrap:anywhere}
+.session .progress{font-size:17px;font-weight:400;color:var(--soft)}
+/* A line breaks only between its parts. */
+.session .progress span{white-space:nowrap}
+.session .songs{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:10px}
+/* Held to remove, so a long press mustn't select the title or open the phone's own menu. */
+.session .songs li{position:relative;display:flex;flex:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+/* The right end is kept for a Listen button, about 44px. */
+.session .song{flex:1;min-width:0;display:grid;gap:2px;min-height:64px;padding:10px 48px 10px 18px;text-align:start;
+  border-radius:var(--round);border:2px solid var(--edge);background:var(--panel)}
+.session .song b{font-size:22px;line-height:1.2;overflow-wrap:anywhere}
+.session .song .progress{font-size:16px}
+/* Seen only while it has focus, at the row's right end. */
+.session .offer-remove{position:absolute;right:8px;top:50%;translate:0 -50%;min-height:46px;padding:0 16px;font-size:18px;background:var(--panel)}
+.session .offer-remove:not(:focus){clip-path:inset(50%);pointer-events:none}
+.session .confirm{flex:1;display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;min-height:64px;padding:6px 10px 8px 20px;
+  border-radius:var(--round);border:2px solid var(--sharp);background:var(--panel)}
+.session .confirm span{flex:1 1 100%;font-size:18px;line-height:1.2;overflow-wrap:anywhere}
+.session .confirm button{min-height:46px;padding:0 16px;font-size:19px}
+.session .confirm .remove{border-color:var(--sharp)}
+.session .add{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;margin:0;padding:8px 16px 2px;
+  border-radius:var(--round);border:2px solid var(--edge);background:var(--panel)}
+.session .add label{grid-column:1/-1;color:var(--soft);font-size:17px}
+.session .add textarea{display:block;width:100%;min-height:50px;max-height:136px;padding:11px 14px;resize:none;overflow-y:auto;
+  font:19px/1.3 var(--font);border-radius:var(--round);border:2px solid var(--faint);background:var(--back);color:var(--ink)}
+.session .add button{min-height:50px;align-self:start}
+.session .add .how{grid-column:1/-1;justify-self:start;padding:2px 0 4px;font-size:16px;color:var(--soft)}
+@media(orientation:landscape) and (min-width:600px){
+  /* The songs run to the page's edge, under the gear; only the heading leaves room for it. */
+  .session.home{height:calc(100dvh - 24px);display:flex;flex-direction:column;padding-right:0}
+  .session .home-top{padding-right:52px}
+  .session .home{flex:1 1 0;min-height:0;margin-top:8px;grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
+  /* Each side scrolls on its own if it must, with room for the glow and the focus ring. */
+  .session .start,.session .songs{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px;margin:-8px}
+  .session .start{justify-content:space-between}
+  .session .carry-on{flex:none}
+  .session .carry-on .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  .session .add{flex:none}
+}
+/* Upright, the name has the first line to itself: Change and Tune go under it, at either end. */
+@media(orientation:portrait){.session .home-top h1{flex:1 1 calc(100% - 60px)}}
+/* On a big screen, Carry on is bigger too. */
+@media(orientation:landscape) and (min-height:600px){
+  .session .carry-on{min-height:200px;padding:20px 26px;gap:24px}
+  .session .play-sign{width:84px;height:84px}
+  .session .play-sign svg{width:36px;height:36px}
+  .session .carry-on .title{font-size:30px}
+  .session .carry-on .progress{font-size:20px}
+}
+`;
+
+// src/session/views/plain-view.ts
+function make2(tag, cls = "", ...children) {
+  let e = document.createElement(tag);
+  return cls && (e.className = cls), e.append(...children.filter((c) => c !== null && c !== !1)), e;
+}
+var PlainView = class {
+  screen;
+  actions;
+  /** Only redrawn when what's shown changes, so typing in the link box isn't lost. */
+  drawn = "";
+  /** Run once what was drawn is on the page: the choose screen scrolls its folder into place. */
+  settle = null;
+  constructor(place, actions) {
+    this.actions = actions, this.screen = make2("section", "session"), place.append(make2("style", "", session_default + choose_default), this.screen);
+  }
+  show(s) {
+    let key2 = JSON.stringify(s);
+    key2 !== this.drawn && (this.drawn = key2, this.settle = null, this.screen.replaceChildren(...this.draw(s).filter((c) => c !== null && c !== !1)), this.screen.hidden = s.screen === "song", this.screen.classList.toggle("choose", s.screen === "choose"), this.screen.classList.toggle("home", s.screen === "home"), this.settle?.());
+  }
+  button(text2, event, cls = "", ...more) {
+    let b = make2("button", cls, text2, ...more);
+    return b.onclick = () => this.actions.send(event), b;
+  }
+  /** A heading with the buttons that belong beside it. */
+  top(title, ...buttons) {
+    return make2("header", "", make2("h1", "", title), ...buttons);
+  }
+  draw(s) {
+    let go = (name2) => ({ name: name2, data: {} }), song = s.link && "song" in s.link ? s.link.song : null;
+    switch (s.screen) {
+      case "choose": {
+        let cards = chooser(s, (h) => this.actions.send({ name: "chose", data: { head: h.name } }));
+        return this.settle = cards.settle, [this.top("What are you playing?", s.head && this.button("Back", go("back"))), cards.element];
+      }
+      case "home": {
+        let play = (song2) => this.actions.send({ name: "play", data: { song: song2 } });
+        return [
+          make2(
+            "header",
+            "home-top",
+            s.head && headIcon(s.head),
+            make2("h1", "", s.head?.name ?? ""),
+            this.button("Change", go("change"), "quiet"),
+            this.button("Tune", go("tune"), "tune")
+          ),
+          s.notSaved && make2("p", "warning", "That change couldn't be saved on this device."),
+          make2(
+            "div",
+            "home",
+            make2(
+              "div",
+              "start",
+              s.carryOn && carryOnCard(s.carryOn, play),
+              addBox((text2) => this.actions.send({ name: "link", data: { text: text2 } }))
+            ),
+            songList(homeRows(s.songs), play, (id) => this.actions.removeSong(id))
+          )
+        ];
+      }
+      case "linkProblem":
+        return [
+          this.top("This song link doesn't work yet"),
+          make2("p", "", "If an AI wrote the link, paste these notes back to it."),
+          make2("ul", "problems", ...(s.link && "problems" in s.link ? s.link.problems : []).slice(0, 12).map((p) => make2("li", "", linkProblemText(p)))),
+          make2("div", "buttons", this.button("Back to songs", go("ok")))
+        ];
+      case "warn":
+        return [
+          this.top(song?.title ?? ""),
+          make2("p", "big", otherInstrumentText(song?.instrument ?? "", s.head?.instrument ?? "")),
+          make2("div", "buttons", this.button("Play it anyway", go("anyway"), "main"), this.button("Not now", go("notNow")))
+        ];
+      case "offer":
+        return song ? [
+          this.top(song.title),
+          make2("p", "big", offerText(song)),
+          make2("div", "buttons", this.button("Save and play", go("accept"), "main"), this.button("Not now", go("decline")))
+        ] : [];
+      // Only the frame: the page puts the tuner under it.
+      case "checkFirst":
+        return [this.top("Play each open string", this.button("Skip", go("skip"))), ...this.tunerFailed(s)];
+      case "tuneOnly":
+        return [this.top("Play each open string", this.button("Done", go("done"))), ...this.tunerFailed(s)];
+      case "song":
+        return [];
+    }
+  }
+  tunerFailed(s) {
+    if (!s.tunerFailed) return [];
+    let again = make2("button", "", "Try again");
+    return again.onclick = () => this.actions.retryTuner(), [make2("p", "big", "The tuner didn't load. Check the internet connection, then tap Try again."), make2("div", "buttons", again)];
+  }
+};
+
+// src/session/views/index.ts
+var VIEWS3 = {
+  plain: (place, actions) => new PlainView(place, actions)
+};
+
+// src/session/main.ts
+var $2 = (id) => document.getElementById(id), debug = new URLSearchParams(location.search).has("debug"), instruments = [guitar_default, ukulele_default], awake = new StayAwake(navigator.wakeLock), mic = new OneMicrophone(), heads = instruments.flatMap((i) => i.heads.map((h) => ({ name: h.name, instrument: i.name, formerly: h.formerly, body: h.body, shape: h.shape, left: h.left, right: h.right }))), local = { read: (key2) => localStorage.getItem(key2), write: (key2, value) => localStorage.setItem(key2, value) }, app = $2("app"), places = { session: document.createElement("div"), check: document.createElement("div"), game: document.createElement("div") };
+places.check.id = "check";
+app.append(places.session, places.check, places.game);
+var kept = (() => {
+  try {
+    return localStorage.getItem("look") ?? "";
+  } catch {
+    return "";
+  }
+})(), look = Object.hasOwn(THEMES, kept) ? kept : "headstock", tunerView = () => VIEWS2[LOOKS[look]?.view ?? "headstock"], use = (name2) => {
+  wear(name2), document.querySelector("meta[name=theme-color]").setAttribute("content", THEMES[name2].back);
+};
+use(look);
+addSettings($2("gear"), $2("settings"), Object.keys(THEMES), look, (name2) => {
+  look = name2, use(look), places.check.hidden || tunerStage?.use(tunerView());
+  try {
+    localStorage.setItem("look", name2);
+  } catch {
+  }
+});
+var records = new Records({ read: () => localStorage.getItem("practice"), write: (t) => localStorage.setItem("practice", t) }, { wall: () => Date.now(), game: now }, { scorer: SCORER });
+records.tidy();
+var library = new Library({ read: () => localStorage.getItem("songs"), write: (t) => localStorage.setItem("songs", t) }, instruments, debug ? [...BUILT_IN, ...WITH_CHORDS] : BUILT_IN, (song) => records.best(song)), session = null, game = startGame(places.game, { library, openMicrophone: mic.open, awake, debug, news: (s) => session?.heardFromGame(s), record: { round: (r) => records.round(playNews(r)) } }), tunerStage = null;
+async function loadTuner() {
+  let answer = await fetch("tuner_wasm.wasm");
+  if (!answer.ok) throw new Error(`tuner_wasm.wasm: ${answer.status}`);
+  let core = await Core.load(await answer.arrayBuffer()), latest = null, tuner = new Controller2({
+    core,
+    instruments,
+    headName: null,
+    remember() {
+    },
+    now: () => performance.now(),
+    stayAwake: (heard) => awake.update(heard, performance.now()),
+    openMicrophone: mic.open
+  }, (s) => {
+    latest = s, tunerStage?.show(s), session?.heardFromTuner(s);
+  });
+  return tunerStage = new Stage(places.check, tuner), places.check.hidden || tunerStage.use(tunerView()), latest && tunerStage.show(latest), tuner;
+}
+var headMenu = $2("head"), checkMenu = $2("checkAfter");
+headMenu.append(...heads.map((h) => new Option(h.name)));
+headMenu.onchange = () => session.send({ name: "changeHead", data: { head: headMenu.value } });
+var CHECK_AFTER = [["Every song", "every"], ["1 hour", 1], ["4 hours", 4], ["1 day", 24], ["Never", "never"]];
+checkMenu.append(...CHECK_AFTER.map(([words, value]) => new Option(words, String(value))));
+checkMenu.onchange = () => {
+  let v = checkMenu.value;
+  session.setCheckAfter(v === "every" || v === "never" ? v : Number(v));
+};
+var sessionStage = new Stage(places.session, {
+  send: (e) => session?.send(e),
+  setCheckAfter: (c) => session?.setCheckAfter(c),
+  removeSong: (id) => session?.removeSong(id),
+  retryTuner: () => session?.retryTuner()
+});
+sessionStage.use(VIEWS3.plain);
+session = new Controller3({
+  heads,
+  memory: memory(local),
+  songs: library,
+  game,
+  tuner: loadTuner,
+  now: () => Date.now(),
+  read: (text2) => readSong(text2.trim().replace(/^[^#]*#/, ""), instruments)
+}, (s) => {
+  sessionStage.show(s);
+  let checking = s.screen === "checkFirst" || s.screen === "tuneOnly";
+  checking && places.check.hidden && tunerStage?.use(tunerView()), checking || places.check.replaceChildren(), places.check.hidden = !checking, places.game.hidden = s.screen !== "song", headMenu.value = s.head?.name ?? "", checkMenu.value = String(s.checkAfter);
+});
+function readAddress() {
+  if (/[#&](v|notes)=/.test(location.hash)) {
+    session.send({ name: "link", data: { text: location.hash } });
+    try {
+      history.replaceState(null, "", location.pathname + location.search);
+    } catch {
+    }
+  }
+}
+readAddress();
+addEventListener("hashchange", readAddress);
+document.addEventListener("visibilitychange", () => {
+  document.hidden ? (session.pageHidden(), mic.pageHidden()) : (mic.pageShown(), session.pageShown());
+});
