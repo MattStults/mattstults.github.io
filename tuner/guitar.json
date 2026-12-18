@@ -1,6 +1,7 @@
 {"name": "Guitar", "strings": [
   {"name": "low E", "hz": 82.4069}, {"name": "A", "hz": 110.0}, {"name": "D", "hz": 146.8324},
   {"name": "G", "hz": 195.9977}, {"name": "B", "hz": 246.9417}, {"name": "high E", "hz": 329.6276}],
+ "voice": {"kind": "string", "decay": 4, "bright": 0.7, "highFade": 0.8, "pick": 0.15, "level": 0.5, "body": [{"hz": 100, "db": 5}, {"hz": 200, "db": 3}]},
  "heads": [
   {"name": "Guitar (3+3)", "formerly": ["Acoustic Guitar (3+3)"], "body": "acoustic", "shape": "open", "left": [0, 1, 2], "right": [5, 4, 3]},
   {"name": "Guitar (6-in-line)", "formerly": ["Electric Guitar (6-in-line)"], "body": "electric", "shape": "inline", "left": [0, 1, 2, 3, 4, 5], "right": []}]}
