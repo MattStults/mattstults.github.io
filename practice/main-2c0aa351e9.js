@@ -293,6 +293,31 @@ function readSong(text2, instruments3, longest = 2e4) {
   }
   return !notes.length && !problems.length && problems.push({ kind: "noNotes" }), problems.length ? { problems } : (notes.sort((a, b) => a.start - b.start || b.string - a.string), { song: { title: [...(settings.get("title") ?? "").replace(/\p{Surrogate}/gu, "").trim()].slice(0, 80).join("") || "Untitled", instrument: instrument.name, strings: count3, tempo, beatsPerBar, pickup, notes, length: barStart } });
 }
+function readLink(text2, instruments3) {
+  return readSong(text2.trim().replace(/^[^#]*#/, ""), instruments3);
+}
+function readLinks(text2, instruments3) {
+  let links = splitLinks(text2);
+  return (links.length ? links : [text2]).map((link) => readLink(link, instruments3));
+}
+function splitLinks(text2) {
+  let links = [], joining = !1, title = null, endsInTitle = () => /(?:^|[#&])title=[^&]*$/.test(links.at(-1));
+  for (let word of text2.split(/\s+/).flatMap((w) => w.split(/;(?=(?:[^\s;]*#)?v=)/))) {
+    let bare = unwrap(word);
+    startsLink(bare) ? (links.push(bare), joining = !0, title = endsInTitle() ? [] : null) : joining && isNotes(bare) ? links[links.length - 1] += ` ${bare}` : title && /&\w+=/.test(bare) ? (links[links.length - 1] += ` ${[...title, bare].join(" ")}`, joining = !0, title = endsInTitle() ? [] : null) : (joining = !1, title && (title.push(word), title.join(" ").length > 80 && (title = null)));
+  }
+  return links;
+}
+var startsLink = (word) => /(?:^|&)v=/.test(word.slice(word.indexOf("#") + 1)), isNotes = (word) => /^[\d:.,/+r-]+$/.test(word) && /\d-\d|(?:^|[,+/])r(?:[:,+/]|$)/.test(word);
+function unwrap(word) {
+  let markdown = word.lastIndexOf("]("), whole = markdown < 0 ? word : word.slice(markdown + 2), lead = /^[<>()[\]"']*/.exec(whole)[0], quotes = lead.includes("'") ? `<>"'` : '<>"', w = whole.slice(lead.length).replace(/([>)\]"'])[,.;:!?]+$/, "$1").replace(new RegExp(`[${quotes}]+$`), ""), count3 = (c) => w.split(c).length - 1, round2 = count3(")") - count3("("), square = count3("]") - count3("[");
+  for (; ; ) {
+    if (w.endsWith(")") && round2 > 0) round2--;
+    else if (w.endsWith("]") && square > 0) square--;
+    else if (!new RegExp(`[${quotes}]$`).test(w) && !(/[,.;:!?]$/.test(w) && !/(?:^|[#&])title=[^&]*$/.test(w))) return w;
+    w = w.slice(0, -1);
+  }
+}
 function writeSong(song) {
   let text2 = (n2) => String(tidy2(n2)), bars = [], ends = song.pickup ? [song.pickup] : [];
   for (; (ends.at(-1) ?? 0) < song.length - 0.05; ) ends.push((ends.at(-1) ?? 0) + song.beatsPerBar);
@@ -309,7 +334,7 @@ function writeSong(song) {
 }
 
 // src/practice/library.ts
-var Library = class {
+var unnumbered = (title) => title.replace(/^(.*\S)\s+\(\d+\)$/su, "$1"), Library = class {
   store;
   instruments;
   builtIn;
@@ -344,16 +369,47 @@ var Library = class {
 ${id}`;
     return this.known.has(key2) || this.known.set(key2, readSong(id, this.instruments, 1 / 0).song ?? null), this.known.get(key2);
   }
-  /** Newest first. A version already kept (same song, same music) is replaced, not copied.
-   * False if it couldn't be saved for next time. */
+  /** Newest first. A song already kept (same instrument, title and music) moves to the top and is
+   * not copied. One with the title of a song kept but other music is kept beside it, numbered (see
+   * `plan`). False if it couldn't be saved for next time. */
   add(song) {
-    let id = writeSong(song), key2 = songKey(song), version = versionOf(song);
-    return this.builtIn.includes(id) ? { id, saved: !0 } : { id, saved: this.change(() => [id, ...this.saved.filter((s) => !this.is(s, key2, version))]) };
+    let id = this.place(this.saved, [song])[0].id;
+    if (this.builtIn.includes(id)) return { id, saved: !0 };
+    let saved = this.change(() => (id = this.place(this.saved, [song])[0].id, [id, ...this.saved.filter((s) => s !== id)]));
+    return { id, saved };
+  }
+  /** For each song, in order: the title it would be kept as, and whether it is kept already. A song
+   * kept already is one with the same instrument and music, under its title or a numbered one. A
+   * song whose title is taken by other music is never put in its place: it is numbered, "Jingle
+   * Bells (2)", then (3), the first number not yet used. Writes nothing. */
+  plan(songs) {
+    return this.place(this.saved, songs).map(({ title, already }) => ({ title, already }));
+  }
+  /** Keeps the songs not kept already, as `plan` says, first pasted first at the top, in one write.
+   * False if they couldn't be saved for next time. */
+  addMany(songs) {
+    return this.place(this.saved, songs).every((p) => p.already) ? !0 : this.change(() => [...this.place(this.saved, songs).filter((p) => !p.already).map((p) => p.id), ...this.saved]);
   }
   /** Removes every saved version of the song this one is a version of. */
   remove(id) {
     let s = this.get(id), key2 = s && songKey(s);
     return this.change(() => this.saved.filter((other) => other !== id && !(key2 && this.is(other, key2))));
+  }
+  /** Where each song goes among those kept: under its title or a numbered one, or onto the song
+   * already kept. Earlier songs in the list count as kept for later ones. */
+  place(saved, songs) {
+    let kept2 = [...saved, ...this.builtIn].flatMap((id) => {
+      let s = this.get(id);
+      return s ? [{ id, s }] : [];
+    });
+    return songs.map((song) => {
+      let base = unnumbered(song.title), family = songKey({ ...song, title: base }), version = versionOf(song), same = kept2.find((k) => songKey({ ...k.s, title: unnumbered(k.s.title) }) === family && versionOf(k.s) === version);
+      if (same) return { id: same.id, title: same.s.title, already: !0 };
+      let taken = new Set(kept2.map((k) => songKey(k.s))), title = song.title;
+      for (let n2 = 2; taken.has(songKey({ ...song, title })); n2++) title = `${[...base].slice(0, 80 - ` (${n2})`.length).join("").trimEnd()} (${n2})`;
+      let id = writeSong({ ...song, title });
+      return kept2.push({ id, s: { ...song, title } }), { id, title, already: !1 };
+    });
   }
   tune() {
     this.tuning = this.instruments.map((i) => i.strings.map((s) => s.hz).join()).join(";");
@@ -362,17 +418,21 @@ ${id}`;
     let s = this.get(id);
     return !!s && songKey(s) === key2 && (version === void 0 || versionOf(s) === version);
   }
-  /** Reads again first, in case another tab saved something. */
+  /** Reads again first, in case another tab saved something. If what's stored can't be read, or
+   * reading fails, nothing is written, as that would lose it (as in the practice records): the
+   * change is kept for this visit only. */
   change(make3) {
     let stored = this.load();
-    stored && (this.saved = stored), this.saved = make3();
+    if (!stored)
+      return this.saved = make3(), !1;
+    this.saved = stored, this.saved = make3();
     try {
       return this.store.write(JSON.stringify(this.saved)), !0;
     } catch {
       return !1;
     }
   }
-  /** Null if what's stored can't be read, so what's in memory is kept. */
+  /** Null if what's stored can't be read, or reading fails, so what's in memory is kept. */
   load() {
     try {
       let list = JSON.parse(this.store.read() ?? "[]");
@@ -792,14 +852,19 @@ var Matcher = class {
     let next2 = this.next();
     return [...this.open].filter((i) => this.song.notes[i].start === next2).map((note) => (this.open.delete(note), { kind: "cannotTell", note }));
   }
+  /** The note shares its start with another note of the song. */
+  inChord(i) {
+    let start2 = this.song.notes[i].start;
+    return this.song.notes.some((n2, j) => j !== i && n2.start === start2) || void 0;
+  }
   pair(heard, near, late, again = []) {
     let byTime = near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b))), facts = [];
     for (let pitch of heard.pitches) {
       let off = (i) => (pitch - this.song.notes[i].pitch) * 100, note = byTime.find((i) => this.open.has(i) && Math.abs(off(i)) <= 60);
       if (note !== void 0) {
         this.open.delete(note);
-        let lateBy = late(note), leeway2 = this.side(note, lateBy);
-        facts.push({ kind: "played", note, centsOff: Math.round(off(note)), lateBy, ...leeway2 && { leeway: leeway2 } });
+        let lateBy = late(note), leeway2 = this.side(note, lateBy), chord = this.inChord(note);
+        facts.push({ kind: "played", note, centsOff: Math.round(off(note)), lateBy, ...leeway2 && { leeway: leeway2 }, ...chord && { chord } });
       } else again.some((i) => Math.abs(off(i)) <= 60) || facts.push({ kind: "wrong", near: byTime[0] ?? null, pitch });
     }
     return facts;
@@ -1002,7 +1067,11 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   }
   endRound(now2) {
     if (this.round.mode === "keepsTime") {
-      let delay = this.parts.delay.learn(this.facts.flatMap((f) => f.kind === "played" ? [f.lateBy] : [])), facts = this.facts.map((f) => f.kind === "played" ? { ...f, lateBy: f.lateBy - delay } : f);
+      let delay = this.parts.delay.learn(this.facts.flatMap((f) => f.kind === "played" ? [f.lateBy] : [])), facts = this.facts.map((f) => {
+        if (f.kind !== "played") return f;
+        let lateBy = f.lateBy - delay, w = this.leeway[f.note];
+        return { ...f, lateBy, ...w && { leeway: lateBy < 0 ? w.early : w.late } };
+      });
       this.facts = [], this.take(facts);
     }
     let result = { round: this.round, facts: this.facts, score: this.parts.scorer.score(this.facts, this.song, this.round) };
@@ -1331,7 +1400,7 @@ var simpleScorer = {
     if (fact.kind === "missed") return { note: fact.note, good: 0, why: "missed" };
     if (fact.kind === "wrongChord") return { note: fact.note, good: 0, why: "wrongChord" };
     let off = Math.abs(fact.lateBy), onTime = fact.leeway?.full ?? 0.08, close = fact.leeway?.close ?? 0.15;
-    return round2.mode === "waits" || off <= onTime ? { note: fact.note, good: 1, why: "right" } : { note: fact.note, good: off <= close ? 0.7 : 0.4, why: fact.lateBy < 0 ? "early" : "late" };
+    return round2.mode === "waits" ? { note: fact.note, good: 1, why: "right" } : off <= onTime ? { note: fact.note, good: fact.chord ? 1 : 1 - 0.1 * off / onTime, why: "right" } : { note: fact.note, good: off <= close ? 0.7 : 0.4, why: fact.lateBy < 0 ? "early" : "late" };
   },
   score(facts, _song, round2) {
     let marks = facts.map((f) => simpleScorer.mark(f, round2)).filter((m) => m !== null && m.good !== null);
@@ -1340,6 +1409,11 @@ var simpleScorer = {
     return Math.round(100 * Math.max(0, earned - wrong * 0.25) / marks.length);
   }
 };
+
+// src/practice/views/timing-bands.ts
+function band(line2, perSecond, early, late) {
+  return { x: line2 - late * perSecond, width: (early + late) * perSecond };
+}
 
 // src/practice/views/chord-marks.ts
 function wordsShownOn(notes) {
@@ -1557,14 +1631,13 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
       timing.replaceChildren();
       return;
     }
-    let band = (kind, early, late) => svg("rect", {
+    let band2 = (kind, early, late) => svg("rect", {
       class: kind,
-      x: this.line - early * perSecond,
+      ...band(this.line, perSecond, early, late),
       y: this.band.top,
-      width: (early + late) * perSecond,
       height: this.band.height
     });
-    timing.replaceChildren(band("close", w.early.close, w.late.close), band("full", w.early.full, w.late.full));
+    timing.replaceChildren(band2("close", w.early.close, w.late.close), band2("full", w.early.full, w.late.full));
   }
   words(s) {
     let { title, speed: tempo, message, controls } = this.parts, state = JSON.stringify([s.screen, s.round, s.roundNumber, s.result, s.rest, s.paused, s.problem, s.listening]);
@@ -2925,13 +2998,13 @@ function gauge(side2) {
   let d = side2 === "left" ? -1 : 1, { y, outer, inner, spread } = GAUGE2, x = 180 + d * GAUGE2.pivot, label = 180 + d * 124, at = (v, radius) => {
     let a = v * spread * Math.PI / 180;
     return `${(x + d * radius * Math.cos(a)).toFixed(1)} ${(y - radius * Math.sin(a)).toFixed(1)}`;
-  }, arc = (from, to, r, start2 = "M") => `${start2}${at(from, r)}A${r} ${r} 0 0 ${d > 0 == from > to ? 1 : 0} ${at(to, r)}`, band = (from, to) => `${arc(from, to, outer)}${arc(to, from, inner, "L")}Z`, ticks = (some, length) => some.flatMap((c) => [c, -c]).map((c) => `M${at(needle(c), inner - 3)}L${at(needle(c), inner - 3 - length)}`).join(""), middle = needle(MIDDLE_CENTS), noteX = x + d * 20, wave = (n2, way) => `M${noteX + way * (17 + n2 * 4)} ${y - 5 - 4 - n2 * 2}q${way * (3 + n2)} ${4 + n2 * 2} 0 ${8 + n2 * 4}`, box = (middle2, top, w, h) => `M${middle2 - w / 2 + 7} ${top}H${middle2 + w / 2 - 7}l7 7V${top + h - 7}l-7 7H${middle2 - w / 2 + 7}l-7 -7V${top + 7}Z`, beyond = (v, css) => `<path class="${css}" d="M${at(v * 1.09, inner - 1)}L${at(v * 1.17, (inner + outer) / 2)}L${at(v * 1.09, outer + 1)}M${at(v * 1.17, inner - 1)}L${at(v * 1.25, (inner + outer) / 2)}L${at(v * 1.17, outer + 1)}"/>`, end = d > 0 ? "start" : "end";
+  }, arc = (from, to, r, start2 = "M") => `${start2}${at(from, r)}A${r} ${r} 0 0 ${d > 0 == from > to ? 1 : 0} ${at(to, r)}`, band2 = (from, to) => `${arc(from, to, outer)}${arc(to, from, inner, "L")}Z`, ticks = (some, length) => some.flatMap((c) => [c, -c]).map((c) => `M${at(needle(c), inner - 3)}L${at(needle(c), inner - 3 - length)}`).join(""), middle = needle(MIDDLE_CENTS), noteX = x + d * 20, wave = (n2, way) => `M${noteX + way * (17 + n2 * 4)} ${y - 5 - 4 - n2 * 2}q${way * (3 + n2)} ${4 + n2 * 2} 0 ${8 + n2 * 4}`, box = (middle2, top, w, h) => `M${middle2 - w / 2 + 7} ${top}H${middle2 + w / 2 - 7}l7 7V${top + h - 7}l-7 7H${middle2 - w / 2 + 7}l-7 -7V${top + 7}Z`, beyond = (v, css) => `<path class="${css}" d="M${at(v * 1.09, inner - 1)}L${at(v * 1.17, (inner + outer) / 2)}L${at(v * 1.09, outer + 1)}M${at(v * 1.17, inner - 1)}L${at(v * 1.25, (inner + outer) / 2)}L${at(v * 1.17, outer + 1)}"/>`, end = d > 0 ? "start" : "end";
   return `<g class="gauge ${side2}">
     <path class="lead" d="M${label - d * 30} 279H${180 + d * 80}L${180 + d * 69} 290"/><circle class="lead-end" cx="${180 + d * 68}" cy="291" r="2.5"/>
     <path class="label" d="${box(label, 266, 60, 26)}"/><text class="wanted" x="${label}" y="285.5"></text>
     <path class="label wide" d="${box(180 + d * 123, 298, 136, 26)}"/><text class="reading" x="${180 + d * 123}" y="316"></text>
     <text class="age" x="${180 + d * 123}" y="341"></text>
-    <g class="dial"><path class="band" d="${band(1, middle)}${band(-middle, -1)}"/><path class="band good" d="${band(middle, -middle)}"/>
+    <g class="dial"><path class="band" d="${band2(1, middle)}${band2(-middle, -1)}"/><path class="band good" d="${band2(middle, -middle)}"/>
     <path class="ticks" d="${ticks(TICKS.filter((c) => !LONG_TICKS.includes(c)), 6)}"/><path class="ticks long" d="${ticks(LONG_TICKS, 12)}"/><path class="middle" d="M${at(0, inner - 12)}L${at(0, outer + 3)}"/>
     ${beyond(1, "over up")}${beyond(-1, "over down")}
     <text class="scale" x="${x + d * 52}" y="${y - 63}" text-anchor="${end}">+100</text><text class="scale" x="${x + d * 52}" y="${y + 69}" text-anchor="${end}">\u2212100</text>
@@ -3196,11 +3269,16 @@ function due(s) {
 
 // src/session/conditions.ts
 var CONDITIONS = {
-  linkHeld: (s) => s.link !== null,
+  linkHeld: (s) => s.links.length > 0,
+  manyLinks: (s) => s.links.length > 1,
   noHead: (s) => s.head === null,
-  linkBroken: (s) => s.link !== null && "problems" in s.link,
+  // Broken and other-instrument are questions about one link; several are listed together.
+  linkBroken: (s) => s.links.length === 1 && "problems" in s.links[0],
   // Instruments are compared without case, as everywhere in the session.
-  otherInstrument: (s) => s.link !== null && "song" in s.link && s.head !== null && s.link.song.instrument.toLowerCase() !== s.head.instrument.toLowerCase(),
+  otherInstrument: (s) => {
+    let [link, more] = s.links;
+    return !more && !!link && "song" in link && s.head !== null && link.song.instrument.toLowerCase() !== s.head.instrument.toLowerCase();
+  },
   checkDue: (s) => due(s)
 };
 
@@ -3208,7 +3286,7 @@ var CONDITIONS = {
 var ROUTES = {
   open: [{ if: "linkHeld", go: "linkArrived" }, { if: "noHead", go: "choose" }, { go: "home" }],
   toSong: [{ if: "checkDue", go: "checkFirst" }, { go: "song" }],
-  linkArrived: [{ if: "noHead", go: "choose" }, { if: "linkBroken", go: "linkProblem" }, { if: "otherInstrument", go: "warn" }, { go: "offer" }]
+  linkArrived: [{ if: "noHead", go: "choose" }, { if: "manyLinks", go: "many" }, { if: "linkBroken", go: "linkProblem" }, { if: "otherInstrument", go: "warn" }, { go: "offer" }]
 }, ANYWHERE = {
   link: { go: "linkArrived", do: ["holdLink"] }
 }, FLOW = {
@@ -3223,6 +3301,7 @@ var ROUTES = {
   linkProblem: { ok: { go: "home", do: ["dropLink"] } },
   warn: { anyway: { go: "offer" }, notNow: { go: "home", do: ["dropLink"] } },
   offer: { accept: { go: "toSong", do: ["saveLinkedSong"] }, decline: { go: "home", do: ["dropLink"] } },
+  many: { add: { go: "home", do: ["saveLinkedSongs"] }, cancel: { go: "home", do: ["dropLink"] } },
   checkFirst: { passed: { go: "song", do: ["recordCheck"] }, skip: { go: "song", do: ["recordSkip"] } },
   tuneOnly: { passed: { go: "home", do: ["recordCheck"] }, done: { go: "home" } },
   song: { left: { go: "home" } }
@@ -3251,7 +3330,7 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
   parts;
   publish;
   screen;
-  link = null;
+  links = [];
   /** The song to play next. */
   picked = null;
   notSaved = !1;
@@ -3327,20 +3406,23 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
         data.head && (memory2.setHead(data.head), data.tuning && memory2.offerLowG() && this.head()?.tunings?.includes(data.tuning) && memory2.setTuning(data.tuning), this.head() && this.tuner?.chooseHead(data.head, this.tuning()));
         break;
       case "holdLink":
-        this.link = this.parts.read(data.text ?? "");
+        this.links = this.parts.read(data.text ?? "");
         break;
       case "dropLink":
-        this.link = null;
+        this.links = [];
         break;
       case "pickSong":
         this.picked = data.song ?? null;
         break;
       case "saveLinkedSong":
-        if (this.link && "song" in this.link) {
-          let { id, saved } = this.parts.songs.add(this.link.song);
+        if (this.links[0] && "song" in this.links[0]) {
+          let { id, saved } = this.parts.songs.add(this.links[0].song);
           this.picked = id, this.notSaved = !saved;
         }
-        this.link = null;
+        this.links = [];
+        break;
+      case "saveLinkedSongs":
+        this.notSaved = !this.parts.songs.addMany(this.readable()), this.links = [];
         break;
       case "recordCheck":
         head && memory2.setChecked(this.record(head));
@@ -3408,11 +3490,24 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
   }
   state() {
     let { memory: memory2 } = this.parts;
-    return { head: this.head(), tuning: this.tuning(), link: this.link, checked: memory2.checked(), skipped: memory2.skipped(), checkAfter: memory2.checkAfter(), now: this.parts.now() };
+    return { head: this.head(), tuning: this.tuning(), links: this.links, checked: memory2.checked(), skipped: memory2.skipped(), checkAfter: memory2.checkAfter(), now: this.parts.now() };
+  }
+  /** The songs in the links held, leaving out those that can't be read. */
+  readable() {
+    return this.links.flatMap((l) => "song" in l ? [l.song] : []);
+  }
+  /** What adding each link held would do, as the songs on this device say. */
+  adding(head) {
+    let plan3 = this.parts.songs.plan(this.readable()), n2 = 0;
+    return this.links.map((l) => {
+      if (!("song" in l)) return { kind: "broken" };
+      let { title, already } = plan3[n2++], instrument = l.song.instrument;
+      return { kind: already ? "already" : "new", title, other: head && instrument.toLowerCase() !== head.instrument.toLowerCase() ? instrument : null };
+    });
   }
   share() {
     let head = this.head(), { songs, carryOn } = songsFor(this.parts.songs.list(), head, this.parts.memory.lastSong());
-    this.publish({ screen: this.screen, heads: this.parts.heads, head, tuning: this.tuning(), offerLowG: this.parts.memory.offerLowG(), songs, carryOn, link: this.link, checkAfter: this.parts.memory.checkAfter(), notSaved: this.notSaved, tunerFailed: this.tunerFailed, previewing: this.previewing });
+    this.publish({ screen: this.screen, heads: this.parts.heads, head, tuning: this.tuning(), offerLowG: this.parts.memory.offerLowG(), songs, carryOn, link: this.links.length === 1 ? this.links[0] : null, adding: this.adding(head), checkAfter: this.parts.memory.checkAfter(), notSaved: this.notSaved, tunerFailed: this.tunerFailed, previewing: this.previewing });
   }
 };
 
@@ -3655,6 +3750,13 @@ function linkProblemText(p) {
 var otherInstrumentText = (song, playing) => `This song is for ${song.toLowerCase()}. You're playing ${playing.toLowerCase()}.`;
 function offerText({ instrument, notes, tempo, length, beatsPerBar, pickup }) {
   return `${instrument}, ${count(Math.round((length - pickup) / beatsPerBar), "bar")}, ${count(notes.length, "note")}, ${tempo} beats a minute`;
+}
+function manyText(adding) {
+  let n2 = adding.filter((a) => a.kind === "new").length, songs = count(n2, "song");
+  return n2 ? { question: `Add ${songs}?`, add: `Add ${songs}` } : { question: "Nothing new to add", add: null };
+}
+function addingText(a) {
+  return a.kind === "broken" ? { title: "", note: "Couldn't read this link" } : { title: a.title, note: [a.other && `For ${a.other.toLowerCase()}`, a.kind === "already" && "Already added"].filter(Boolean).join(" \xB7 ") };
 }
 var listenName = (title, listening) => `${listening ? "Stop listening to" : "Listen to"} ${title}`, FRACTIONS = [[1, 4], [1, 2], [3, 4]];
 function speedText(speed2) {
@@ -3924,6 +4026,14 @@ var session_default = `/* Colours, type and glow come from shared/themes.ts, so 
   .session .carry-on .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
   .session .add{flex:none}
 }
+/* Several links pasted at once: the list scrolls between the question and the buttons, which stay on screen. */
+.session.many{height:calc(100dvh - 24px);display:flex;flex-direction:column}
+.session .adding{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.session .adding li{flex:none;display:grid;gap:2px;padding:10px 16px;border-radius:8px;background:var(--panel);overflow-wrap:anywhere}
+.session .adding b{font-size:21px;line-height:1.2}
+.session .adding span{font-size:17px;color:var(--soft)}
+.session .adding .broken span{color:var(--note)}
+.session.many .buttons{flex:none}
 /* Upright, the name has the first line to itself: Change and Tune go under it, at either end. */
 @media(orientation:portrait){.session .home-top h1{flex:1 1 calc(100% - 60px)}}
 /* On a big screen, Carry on is bigger too. */
@@ -3975,7 +4085,7 @@ var PlainView = class {
     let keep = (document.activeElement instanceof HTMLElement && this.screen.contains(document.activeElement) ? document.activeElement : null)?.dataset.keep, typed = this.screen.querySelector('[data-keep="add-link"]');
     this.screen.replaceChildren(...this.draw(s).filter((c) => c !== null && c !== !1));
     let box = this.screen.querySelector('[data-keep="add-link"]');
-    typed?.value && box && (box.value = typed.value, box.dispatchEvent(new Event("input")), box.setSelectionRange(typed.selectionStart, typed.selectionEnd)), keep && this.screen.querySelector(`[data-keep="${CSS.escape(keep)}"]`)?.focus({ preventScroll: !0 }), this.screen.hidden = s.screen === "song", this.screen.classList.toggle("choose", s.screen === "choose"), this.screen.classList.toggle("home", s.screen === "home"), this.settle?.();
+    typed?.value && box && (box.value = typed.value, box.dispatchEvent(new Event("input")), box.setSelectionRange(typed.selectionStart, typed.selectionEnd)), keep && this.screen.querySelector(`[data-keep="${CSS.escape(keep)}"]`)?.focus({ preventScroll: !0 }), this.screen.hidden = s.screen === "song", this.screen.classList.toggle("choose", s.screen === "choose"), this.screen.classList.toggle("home", s.screen === "home"), this.screen.classList.toggle("many", s.screen === "many"), this.settle?.();
   }
   button(text2, event, cls = "", ...more) {
     let b = make2("button", cls, text2, ...more);
@@ -4045,12 +4155,25 @@ var PlainView = class {
           make2("p", "big", otherInstrumentText(song?.instrument ?? "", s.head?.instrument ?? "")),
           make2("div", "buttons", this.button("Play it anyway", go("anyway"), "main"), this.button("Not now", go("notNow")))
         ];
+      // The title it will be kept as, numbered if another song has it.
       case "offer":
         return song ? [
-          this.top(song.title),
+          this.top(s.adding[0]?.kind === "new" || s.adding[0]?.kind === "already" ? s.adding[0].title : song.title),
           make2("p", "big", offerText(song)),
           make2("div", "buttons", this.button("Save and play", go("accept"), "main"), this.button("Not now", go("decline")))
         ] : [];
+      // Several links pasted at once: one row each, in the order pasted. The list scrolls; the buttons stay.
+      case "many": {
+        let { question, add } = manyText(s.adding);
+        return [
+          this.top(question),
+          make2("ul", "adding", ...s.adding.map((a) => {
+            let { title, note } = addingText(a);
+            return make2("li", a.kind, title && make2("b", "", title), note && make2("span", "", note));
+          })),
+          make2("div", "buttons", add && this.button(add, go("add"), "main"), this.button(add ? "Cancel" : "Back to songs", go("cancel")))
+        ];
+      }
       // Only the frame: the page puts the tuner under it.
       case "checkFirst":
         return [this.top("Play each open string", this.button("Skip", go("skip"))), ...this.tunerFailed(s)];
@@ -4140,7 +4263,7 @@ session = new Controller3({
   tuner: loadTuner,
   preview,
   now: () => Date.now(),
-  read: (text2) => readSong(text2.trim().replace(/^[^#]*#/, ""), instruments2)
+  read: (text2) => readLinks(text2, instruments2)
 }, guard((s) => {
   let tuned2 = tuningFor(tunedInstruments, s.head, s.tuning);
   tuned2 && library.setTuning(tuned2), sessionStage.show(s);
