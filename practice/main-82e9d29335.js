@@ -555,25 +555,73 @@ var LEAD = 0.1, SongPreview = class {
   }
 };
 
+// src/shared/broken-view.ts
+var BROKEN = "Broken (for testing)";
+function brokenView(place) {
+  let shown2 = !1;
+  return {
+    show() {
+      if (shown2) throw new Error("The broken look fails to draw, for testing");
+      shown2 = !0, place.append("Half drawn by the broken look");
+    }
+  };
+}
+
+// src/shared/report.ts
+function report(error) {
+  typeof reportError == "function" ? reportError(error) : console.error(error);
+}
+function guard(listener) {
+  return (...args) => {
+    try {
+      listener(...args);
+    } catch (error) {
+      report(error);
+    }
+  };
+}
+
 // src/shared/stage.ts
 var Stage = class {
   view = null;
+  /** Whether the view on the page is the one asked for or the fallback. */
+  kind = "asked";
   last = null;
   place;
   actions;
-  constructor(place, actions) {
-    this.place = place, this.actions = actions;
+  options;
+  constructor(place, actions, options) {
+    this.place = place, this.actions = actions, this.options = options;
   }
   use(make3) {
-    this.place.replaceChildren(), this.view = make3(this.place, this.actions), this.last !== null && this.view.show(this.last);
+    this.draw(make3, "asked");
   }
   show(snapshot) {
-    this.last = snapshot, this.view?.show(snapshot);
+    if (this.last = snapshot, this.view !== null)
+      try {
+        this.view.show(snapshot);
+      } catch (error) {
+        this.failed(error, this.kind);
+      }
   }
   /** Takes the view off the page: it is shown nothing more, as what it would draw on is gone. The
    * latest snapshot is kept, for the next view. */
   clear() {
     this.place.replaceChildren(), this.view = null;
+  }
+  /** Makes a view in an empty place and shows it the latest snapshot. */
+  draw(make3, kind) {
+    this.clear();
+    try {
+      let view = make3(this.place, this.actions);
+      this.view = view, this.kind = kind, this.last !== null && view.show(this.last);
+    } catch (error) {
+      this.failed(error, kind);
+    }
+  }
+  /** A view failed: it goes, emptying the place it may have half drawn; then the fallback, unless that was what failed. */
+  failed(error, kind) {
+    this.clear(), this.options.report(error), kind === "asked" && this.options.fallback && this.draw(this.options.fallback, "fallback");
   }
 };
 
@@ -584,8 +632,8 @@ var Listening = class {
   attempt = 0;
   open;
   report;
-  constructor(open, report) {
-    this.open = open, this.report = report;
+  constructor(open, report2) {
+    this.open = open, this.report = report2;
   }
   async start() {
     this.wanted = !0, this.close();
@@ -1423,15 +1471,15 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
       svg("text", { class: "name", x: 2, y: this.y(i + 1) + 6, "font-size": 16 }, names[song.strings - 1 - i] ?? "")
     ]).flat(), clip = svg("clipPath", { id: "lanes" });
     clip.append(svg("rect", { x: 24, y: 0, width, height }));
-    let window2 = svg("g", { "clip-path": "url(#lanes)" });
-    window2.append(moving), moving.querySelectorAll(".bar").forEach((b) => b.remove());
+    let clipped = svg("g", { "clip-path": "url(#lanes)" });
+    clipped.append(moving), moving.querySelectorAll(".bar").forEach((b) => b.remove());
     for (let b = song.pickup; b <= song.length; b += song.beatsPerBar) moving.prepend(svg("path", { class: "bar", d: `M${b * beat - 4 * spread - 5} ${top}V${low}` }));
     blocks.forEach((g, i) => {
       let n2 = song.notes[i], x = n2.start * beat, [rect, fret, mark] = g.children, y = this.y(n2.string), wide = Math.max(20, n2.length * beat - 8 * spread), set = (e, to) => {
         for (let k in to) e.setAttribute(k, String(to[k]));
       };
       g.toggleAttribute("data-narrow", wide < 60), set(rect, { x, y: y - gap * 0.4, width: wide, height: gap * 0.8 }), set(fret, { x: x + Math.min(wide / 2, gap * 0.42), y: y + big * 0.35, "font-size": big }), set(mark, { x: x + 2, y: y - gap * 0.46, "font-size": small });
-    }), lanes.replaceChildren(clip, ...still, window2, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }), ghost);
+    }), lanes.replaceChildren(clip, ...still, clipped, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }), ghost);
   }
   move(s) {
     let { moving, ghost, count: count3, heard, skip } = this.parts, song = this.song;
@@ -1543,10 +1591,10 @@ function startGame(place, { library: library2, openMicrophone: openMicrophone2, 
       return playing === you ? delay.seconds : 0;
     }, learn: (late) => playing === you ? delay.learn(late) : 0 },
     stayAwake: (heard) => awake2.update(heard, performance.now())
-  }, (s) => {
+  }, guard((s) => {
     latest = s, stage?.show(s), news(s);
-  });
-  stage = new Stage(place, controller);
+  }));
+  stage = new Stage(place, controller, { report, fallback: Object.values(VIEWS)[0] });
   let SPEEDS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5], menu2 = $("speed");
   menu2.append(new Option("Automatic", ""), new Option("Waits for you", "waits"), ...SPEEDS.map((s) => new Option(`${Math.round(s * 100)}%`, String(s)))), menu2.onchange = () => controller.setSpeed(menu2.value ? menu2.value === "waits" ? { mode: "waits" } : { mode: "keepsTime", speed: Number(menu2.value) } : null);
   let RESTS = [["Keep going", "0"], ["Short break", "4"], ["Long break", "10"], ["Wait for me", "tap"]], rest = $("rest");
@@ -1591,11 +1639,11 @@ function startGame(place, { library: library2, openMicrophone: openMicrophone2, 
     let menu3 = $(id);
     menu3.replaceChildren(...names.map((n2) => new Option(n2))), menu3.onchange = () => choose(menu3.value);
   };
-  return fill("view", Object.keys(VIEWS), (name2) => stage.use(VIEWS[name2])), fill("player", [YOU, ...Object.keys(pretenders)], (name2) => {
+  return fill("view", [...Object.keys(VIEWS), ...debug2 ? [BROKEN] : []], (name2) => stage.use(name2 === BROKEN ? brokenView : VIEWS[name2])), fill("player", [YOU, ...Object.keys(pretenders)], (name2) => {
     let before = playing;
     name2 === YOU ? playing = you : (playing = player, player.player = name2), playing !== before && (controller.leave(), controller.pageHidden(), controller.pageShown());
   }), stage.show(latest), stage.use(Object.values(VIEWS)[0]), (function frame() {
-    controller.tick(), player.play(latest), requestAnimationFrame(frame);
+    requestAnimationFrame(frame), controller.tick(), player.play(latest);
   })(), controller;
 }
 
@@ -1604,9 +1652,15 @@ var BUILT_IN = [
   "v=1&title=Jingle%20Bells%20chorus&for=guitar&tempo=110&beats=4&notes=2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
   "v=1&title=Jingle%20Bells&for=guitar&tempo=110&beats=4&notes=4-0:1,2-0:1,3-2:1,3-0:1/4-0:3,4-0:0.5,4-0:0.5/4-0:1,2-0:1,3-2:1,3-0:1/4-2:4/4-2:1,2-1:1,2-0:1,3-2:1/4-4:4/2-3:1,2-3:1,2-1:1,3-2:1/2-0:4/4-0:1,2-0:1,3-2:1,3-0:1/4-0:4/4-0:1,2-0:1,3-2:1,3-0:1/4-2:3,4-2:1/4-2:1,2-1:1,2-0:1,3-2:1/2-3:1,2-3:1,2-3:1,2-3:1/1-0:1,2-3:1,2-1:1,3-2:1/3-0:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
   "v=1&title=A%20minor%20pentatonic&for=guitar&tempo=80&beats=4&notes=6-5:1,6-8:1,5-5:1,5-7:1/4-5:1,4-7:1,3-5:1,3-7:1/2-5:1,2-8:1,1-5:1,1-8:1",
+  "v=1&title=Jingle%20Bells%20chords&for=guitar&tempo=90&beats=4&notes=6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1",
+  "v=1&title=We%20Wish%20You%20a%20Merry%20Christmas%20chords&for=guitar&tempo=80&beats=3&notes=6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1/4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1/6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1/5-3+4-2+3-0+2-1+1-0:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1/4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1/6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1/5-3+4-2+3-0+2-1+1-0:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1",
+  "v=1&title=Silent%20Night%20chords&for=guitar&tempo=72&beats=3&notes=6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1",
   // The same as the link sent for the ukulele, so a copy saved from it is the same song.
   "v=1&title=Jingle%20Bells%20ukulele&for=ukulele&tempo=90&beats=4&notes=2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
-  "v=1&title=First%20ukulele%20notes&for=ukulele&tempo=70&beats=4&notes=3-0:1,3-2:1,2-0:1,2-1:1/2-3:2,1-0:2"
+  "v=1&title=First%20ukulele%20notes&for=ukulele&tempo=70&beats=4&notes=3-0:1,3-2:1,2-0:1,2-1:1/2-3:2,1-0:2",
+  "v=1&title=Jingle%20Bells%20chords&for=ukulele&tempo=80&beats=4&notes=4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-2+3-0+2-1+1-0:2,4-2+3-0+2-1+1-0:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-2+2-3+1-2:2,4-0+3-2+2-3+1-2:2/4-0+3-2+2-1+1-2:2,4-0+3-2+2-1+1-2:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-2+3-0+2-1+1-0:2,4-2+3-0+2-1+1-0:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-2+2-1+1-2:2,4-0+3-2+2-1+1-2:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2",
+  "v=1&title=We%20Wish%20You%20a%20Merry%20Christmas%20chords&for=ukulele&tempo=70&beats=3&notes=4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1/4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1/4-2+3-0+2-1+1-0:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1/4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1/4-2+3-0+2-1+1-0:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1",
+  "v=1&title=Silent%20Night%20chords&for=ukulele&tempo=70&beats=3&notes=4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1"
 ], WITH_CHORDS = [
   "v=1&title=Chords%20and%20bass&for=guitar&tempo=70&beats=4&notes=6-0+5-2+4-2:2,5-0+4-2+3-2:2/6-0:4+1-0:1,1-3:1,2-0:1,1-0:1"
 ];
@@ -1691,13 +1745,9 @@ var OneMicrophone = class {
 
 // src/shared/settings.ts
 function addSettings(gear, sheet, looks, current, use2) {
-  let list = sheet.querySelector("fieldset");
-  for (let look2 of looks) {
-    let label = document.createElement("label"), choice = document.createElement("input");
-    choice.type = "radio", choice.name = "look", choice.value = look2, choice.checked = look2 === current, choice.onchange = () => use2(look2), label.append(choice, look2[0].toUpperCase() + look2.slice(1)), list.append(label);
-  }
-  gear.onclick = () => {
-    sheet.showModal(), list.querySelector("input:checked")?.focus();
+  let menu2 = sheet.querySelector("#look");
+  menu2.replaceChildren(...looks.map((look2) => new Option(look2[0].toUpperCase() + look2.slice(1), look2))), menu2.value = current, menu2.onchange = () => use2(menu2.value), gear.onclick = () => {
+    sheet.showModal(), menu2.focus();
   }, sheet.onclick = (e) => {
     e.target === sheet && sheet.close();
   };
@@ -1736,6 +1786,9 @@ var StayAwake = class {
     }
   }
 };
+
+// src/shared/default-look.ts
+var DEFAULT_LOOK = "console";
 
 // src/shared/themes.ts
 var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Roboto Mono","Cascadia Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace', THEMES = {
@@ -3938,7 +3991,7 @@ var kept = (() => {
   } catch {
     return "";
   }
-})(), look = Object.hasOwn(THEMES, kept) ? kept : "headstock", tunerView = () => VIEWS2[LOOKS[look]?.view ?? "headstock"], use = (name2) => {
+})(), look = Object.hasOwn(THEMES, kept) ? kept : DEFAULT_LOOK, screenMenu = $2("view"), tunerView = () => screenMenu.value === BROKEN ? brokenView : VIEWS2[LOOKS[look]?.view ?? "headstock"], use = (name2) => {
   wear(name2), document.querySelector("meta[name=theme-color]").setAttribute("content", THEMES[name2].back);
 };
 use(look);
@@ -3949,9 +4002,12 @@ addSettings($2("gear"), $2("settings"), Object.keys(THEMES), look, (name2) => {
   } catch {
   }
 });
+screenMenu.addEventListener("change", () => {
+  places.check.hidden || tunerStage?.use(tunerView());
+});
 var records = new Records({ read: () => localStorage.getItem("practice"), write: (t) => localStorage.setItem("practice", t) }, { wall: () => Date.now(), game: now }, { scorer: SCORER });
 records.tidy();
-var library = new Library({ read: () => localStorage.getItem("songs"), write: (t) => localStorage.setItem("songs", t) }, instruments2, debug ? [...BUILT_IN, ...WITH_CHORDS] : BUILT_IN, (song) => records.best(song)), session = null, game = startGame(places.game, { library, openMicrophone: mic.open, awake, debug, players: {}, news: (s) => session?.heardFromGame(s), record: { round: (r) => records.round(playNews(r)) } }), voices = new Map([guitar_default, ukulele_default].map((i) => [i.name, voiceFrom(i.voice)])), preview = new SongPreview({ song: (id) => library.get(id), voice: (name2) => voices.get(name2) ?? voiceFrom(null), sound: new Speaker() }), tunerStage = null;
+var library = new Library({ read: () => localStorage.getItem("songs"), write: (t) => localStorage.setItem("songs", t) }, instruments2, debug ? [...BUILT_IN, ...WITH_CHORDS] : BUILT_IN, (song) => records.best(song)), session = null, game = startGame(places.game, { library, openMicrophone: mic.open, awake, debug, players: {}, news: guard((s) => session?.heardFromGame(s)), record: { round: guard((r) => records.round(playNews(r))) } }), voices = new Map([guitar_default, ukulele_default].map((i) => [i.name, voiceFrom(i.voice)])), preview = new SongPreview({ song: (id) => library.get(id), voice: (name2) => voices.get(name2) ?? voiceFrom(null), sound: new Speaker() }), tunerStage = null;
 async function loadTuner() {
   let answer = await fetch("tuner_wasm.wasm");
   if (!answer.ok) throw new Error(`tuner_wasm.wasm: ${answer.status}`);
@@ -3965,10 +4021,10 @@ async function loadTuner() {
     now: () => performance.now(),
     stayAwake: (heard) => awake.update(heard, performance.now()),
     openMicrophone: mic.open
-  }, (s) => {
+  }, guard((s) => {
     latest = s, tunerStage?.show(s), session?.heardFromTuner(s);
-  });
-  return tunerStage = new Stage(places.check, tuner), places.check.hidden || tunerStage.use(tunerView()), latest && tunerStage.show(latest), tuner;
+  }));
+  return tunerStage = new Stage(places.check, tuner, { report, fallback: VIEWS2.text }), places.check.hidden || tunerStage.use(tunerView()), latest && tunerStage.show(latest), tuner;
 }
 var checkMenu = $2("checkAfter"), offerLowG = $2("offerLowG");
 offerLowG.onchange = () => session.setOfferLowG(offerLowG.checked);
@@ -3983,7 +4039,7 @@ var sessionStage = new Stage(places.session, {
   setCheckAfter: (c) => session?.setCheckAfter(c),
   removeSong: (id) => session?.removeSong(id),
   retryTuner: () => session?.retryTuner()
-});
+}, { report });
 sessionStage.use(VIEWS3.plain);
 session = new Controller3({
   heads,
@@ -3994,12 +4050,12 @@ session = new Controller3({
   preview,
   now: () => Date.now(),
   read: (text2) => readSong(text2.trim().replace(/^[^#]*#/, ""), instruments2)
-}, (s) => {
+}, guard((s) => {
   let tuned2 = tuningFor(tunedInstruments, s.head, s.tuning);
   tuned2 && library.setTuning(tuned2), sessionStage.show(s);
   let checking = s.screen === "checkFirst" || s.screen === "tuneOnly";
   checking && places.check.hidden && tunerStage?.use(tunerView()), checking || (tunerStage?.clear(), places.check.replaceChildren()), places.check.hidden = !checking, places.game.hidden = s.screen !== "song", offerLowG.checked = s.offerLowG, checkMenu.value = String(s.checkAfter);
-});
+}));
 function readAddress() {
   if (/[#&](v|notes)=/.test(location.hash)) {
     session.send({ name: "link", data: { text: location.hash } });

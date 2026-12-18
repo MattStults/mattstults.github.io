@@ -63,22 +63,42 @@ async function openMicrophone(onSound, onInterrupted) {
   return { rate: context.sampleRate, settings: track.getSettings(), label: track.label, close };
 }
 
+// src/shared/broken-view.ts
+function brokenView(place2) {
+  let shown2 = false;
+  return {
+    show() {
+      if (shown2) throw new Error("The broken look fails to draw, for testing");
+      shown2 = true;
+      place2.append("Half drawn by the broken look");
+    }
+  };
+}
+
+// src/shared/report.ts
+function report(error) {
+  if (typeof reportError === "function") reportError(error);
+  else console.error(error);
+}
+function guard(listener) {
+  return (...args) => {
+    try {
+      listener(...args);
+    } catch (error) {
+      report(error);
+    }
+  };
+}
+
 // src/shared/settings.ts
 function addSettings(gear, sheet2, looks, current, use) {
-  const list = sheet2.querySelector("fieldset");
-  for (const look2 of looks) {
-    const label = document.createElement("label"), choice = document.createElement("input");
-    choice.type = "radio";
-    choice.name = "look";
-    choice.value = look2;
-    choice.checked = look2 === current;
-    choice.onchange = () => use(look2);
-    label.append(choice, look2[0].toUpperCase() + look2.slice(1));
-    list.append(label);
-  }
+  const menu = sheet2.querySelector("#look");
+  menu.replaceChildren(...looks.map((look2) => new Option(look2[0].toUpperCase() + look2.slice(1), look2)));
+  menu.value = current;
+  menu.onchange = () => use(menu.value);
   gear.onclick = () => {
     sheet2.showModal();
-    list.querySelector("input:checked")?.focus();
+    menu.focus();
   };
   sheet2.onclick = (e) => {
     if (e.target === sheet2) sheet2.close();
@@ -88,27 +108,52 @@ function addSettings(gear, sheet2, looks, current, use) {
 // src/shared/stage.ts
 var Stage = class {
   view = null;
+  /** Whether the view on the page is the one asked for or the fallback. */
+  kind = "asked";
   last = null;
   place;
   actions;
-  constructor(place2, actions) {
+  options;
+  constructor(place2, actions, options2) {
     this.place = place2;
     this.actions = actions;
+    this.options = options2;
   }
   use(make) {
-    this.place.replaceChildren();
-    this.view = make(this.place, this.actions);
-    if (this.last !== null) this.view.show(this.last);
+    this.draw(make, "asked");
   }
   show(snapshot) {
     this.last = snapshot;
-    this.view?.show(snapshot);
+    if (this.view === null) return;
+    try {
+      this.view.show(snapshot);
+    } catch (error) {
+      this.failed(error, this.kind);
+    }
   }
   /** Takes the view off the page: it is shown nothing more, as what it would draw on is gone. The
    * latest snapshot is kept, for the next view. */
   clear() {
     this.place.replaceChildren();
     this.view = null;
+  }
+  /** Makes a view in an empty place and shows it the latest snapshot. */
+  draw(make, kind) {
+    this.clear();
+    try {
+      const view = make(this.place, this.actions);
+      this.view = view;
+      this.kind = kind;
+      if (this.last !== null) view.show(this.last);
+    } catch (error) {
+      this.failed(error, kind);
+    }
+  }
+  /** A view failed: it goes, emptying the place it may have half drawn; then the fallback, unless that was what failed. */
+  failed(error, kind) {
+    this.clear();
+    this.options.report(error);
+    if (kind === "asked" && this.options.fallback) this.draw(this.options.fallback, "fallback");
   }
 };
 
@@ -149,6 +194,9 @@ var StayAwake = class {
     this.asking = false;
   }
 };
+
+// src/shared/default-look.ts
+var DEFAULT_LOOK = "console";
 
 // src/shared/themes.ts
 var system = "system-ui,sans-serif";
@@ -304,9 +352,9 @@ var Listening = class {
   attempt = 0;
   open;
   report;
-  constructor(open, report) {
+  constructor(open, report2) {
     this.open = open;
-    this.report = report;
+    this.report = report2;
   }
   async start() {
     this.wanted = true;
@@ -1886,8 +1934,9 @@ async function load() {
 }
 var saved = remembered("look") ?? "";
 var sheet = document.querySelector("#settings");
-var look = LOOKS[options.has("text") ? "text" : Object.hasOwn(LOOKS, saved) ? saved : "headstock"];
+var look = LOOKS[options.has("text") ? "text" : Object.hasOwn(LOOKS, saved) ? saved : DEFAULT_LOOK];
 var stage = null;
+var broken = options.has("debug") && options.has("broken");
 wear(look.theme);
 addSettings(document.querySelector("#gear"), sheet, Object.keys(LOOKS), Object.keys(LOOKS).find((name) => LOOKS[name] === look), (name) => {
   look = LOOKS[name];
@@ -1920,9 +1969,9 @@ var controller = new Controller({
   }
 }, (s) => {
   latest = s;
-  for (const r of receivers) r(s);
+  for (const r of receivers) guard(r)(s);
 });
-var screen = stage = new Stage(place, controller);
+var screen = stage = new Stage(place, controller, { report, fallback: VIEWS.text });
 receivers.push((s) => screen.show(s));
 var tuningMenu = document.querySelector("#tuning");
 tuningMenu.onchange = () => controller.chooseTuning(tuningMenu.value);
@@ -1932,8 +1981,8 @@ receivers.push((s) => {
   tuningMenu.value = s.instrument.tuning?.name ?? "";
 });
 if (options.has("debug")) receivers.push(openDebug(controller, diagnostics));
-screen.use(VIEWS[look.view]);
-for (const r of receivers) r(latest);
+screen.use(broken ? brokenView : VIEWS[look.view]);
+for (const r of receivers) guard(r)(latest);
 document.addEventListener("visibilitychange", () => document.hidden ? controller.pageHidden() : controller.pageShown());
 function remember(what, value) {
   try {
