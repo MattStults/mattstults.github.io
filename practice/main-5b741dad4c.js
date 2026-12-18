@@ -691,6 +691,22 @@ var Conductor = class {
   }
 };
 
+// src/practice/leeway.ts
+var FLOOR = { full: 0.08, close: 0.15, reach: 0.3 }, SHARE = { full: 0.12, close: 0.25, reach: 0.45 }, CAP = { full: 0.2, close: 0.4, reach: 0.6 }, side = (seconds) => ({
+  full: Math.min(CAP.full, Math.max(FLOOR.full, seconds * SHARE.full)),
+  close: Math.min(CAP.close, Math.max(FLOOR.close, seconds * SHARE.close)),
+  reach: Math.min(CAP.reach, Math.max(FLOOR.reach, seconds * SHARE.reach))
+});
+function leeway(song, secondsPerBeat) {
+  let starts = [...new Set(song.notes.map((n2) => n2.start))].sort((a, b) => a - b), longest = /* @__PURE__ */ new Map();
+  for (let n2 of song.notes) longest.set(n2.start, Math.max(longest.get(n2.start) ?? 0, n2.length));
+  let at = new Map(starts.map((start2, k) => {
+    let own = longest.get(start2), before = k > 0 ? start2 - starts[k - 1] : own, after = k < starts.length - 1 ? starts[k + 1] - start2 : own;
+    return [start2, { early: side(before * secondsPerBeat), late: side(after * secondsPerBeat) }];
+  }));
+  return song.notes.map((n2) => at.get(n2.start));
+}
+
 // src/practice/matcher.ts
 var Matcher = class {
   song;
@@ -699,8 +715,18 @@ var Matcher = class {
   unsure = /* @__PURE__ */ new Set();
   /** The ears check whole strummed chords, so a chord is always asked for whole. */
   chords;
-  constructor(song, { chords = !1 } = {}) {
-    this.song = song, this.open = new Set(song.notes.keys()), this.chords = chords;
+  /** Each note's leeway at this round's speed; without it, every note has the fixed reach. */
+  leeway;
+  constructor(song, { chords = !1, leeway: leeway2 = null } = {}) {
+    this.song = song, this.open = new Set(song.notes.keys()), this.chords = chords, this.leeway = leeway2;
+  }
+  /** The leeway on the side a sound `late` seconds from note `i` falls (negative is early). */
+  side(i, late) {
+    let w = this.leeway?.[i];
+    return w && (late < 0 ? w.early : w.late);
+  }
+  inReach(i, late) {
+    return Math.abs(late) <= (this.side(i, late)?.reach ?? 0.3);
   }
   /** Pitches of the next notes, which the listener may use as a hint. With chords, the whole chord, even if part of it was heard. */
   get due() {
@@ -719,7 +745,7 @@ var Matcher = class {
   }
   /** In time with the music. `position` is where the song was when the sound began. */
   inTime(heard, position, secondsPerBeat) {
-    let late = (i) => (position - this.song.notes[i].start) * secondsPerBeat, near = [...this.open].filter((i) => Math.abs(late(i)) <= 0.3);
+    let late = (i) => (position - this.song.notes[i].start) * secondsPerBeat, near = [...this.open].filter((i) => this.inReach(i, late(i)));
     return !heard.pitches.length && near.length && this.unsure.add(near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b)))[0]), this.chords && heard.pitches.length > 1 ? this.strum(heard, near, late) : this.pair(heard, near, late);
   }
   /**
@@ -729,7 +755,7 @@ var Matcher = class {
    * A strum that is no chord in reach is all wrong notes.
    */
   strum(heard, near, late) {
-    let notes = this.song.notes, at = (start2) => [...notes.keys()].filter((i) => notes[i].start === start2), inReach = [...new Set([...notes.keys()].filter((i) => Math.abs(late(i)) <= 0.3).map((i) => notes[i].start))].sort((a, b) => Math.abs(late(at(a)[0])) - Math.abs(late(at(b)[0])) || a - b), fits = (start2) => heard.pitches.every((p) => at(start2).some((i) => Math.abs(p - notes[i].pitch) * 100 <= 60)), chord = [...inReach, ...this.before.slice(0, 1).map((n2) => n2.start)].find(fits);
+    let notes = this.song.notes, at = (start2) => [...notes.keys()].filter((i) => notes[i].start === start2), inReach = [...new Set([...notes.keys()].filter((i) => this.inReach(i, late(i))).map((i) => notes[i].start))].sort((a, b) => Math.abs(late(at(a)[0])) - Math.abs(late(at(b)[0])) || a - b), fits = (start2) => heard.pitches.every((p) => at(start2).some((i) => Math.abs(p - notes[i].pitch) * 100 <= 60)), chord = [...inReach, ...this.before.slice(0, 1).map((n2) => n2.start)].find(fits);
     if (chord === void 0) {
       let nearest = near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b)))[0] ?? null;
       return heard.pitches.map((pitch) => ({ kind: "wrong", near: nearest, pitch }));
@@ -739,7 +765,7 @@ var Matcher = class {
   /** A strum the listener refused, in time with the music: the nearest chord in reach is unsure, so it is never called missed.
    * Returns that chord's notes still to be played, or none if no chord was in reach. */
   refused(position, secondsPerBeat) {
-    let late = (i) => Math.abs((position - this.song.notes[i].start) * secondsPerBeat), nearest = [...this.open].filter((i) => late(i) <= 0.3).sort((a, b) => late(a) - late(b))[0];
+    let late = (i) => (position - this.song.notes[i].start) * secondsPerBeat, nearest = [...this.open].filter((i) => this.inReach(i, late(i))).sort((a, b) => Math.abs(late(a)) - Math.abs(late(b)))[0];
     if (nearest === void 0) return [];
     let chord = [...this.open].filter((i) => this.song.notes[i].start === this.song.notes[nearest].start);
     return chord.forEach((i) => this.unsure.add(i)), chord;
@@ -750,7 +776,10 @@ var Matcher = class {
   }
   /** Notes whose time has passed. */
   passed(position, secondsPerBeat) {
-    return [...this.open].filter((i) => (position - this.song.notes[i].start) * secondsPerBeat > 0.3).map((note) => (this.open.delete(note), { kind: this.unsure.has(note) ? "cannotTell" : "missed", note }));
+    return [...this.open].filter((i) => {
+      let late = (position - this.song.notes[i].start) * secondsPerBeat;
+      return late > 0 && !this.inReach(i, late);
+    }).map((note) => (this.open.delete(note), { kind: this.unsure.has(note) ? "cannotTell" : "missed", note }));
   }
   /** Waiting for the player: only the next notes count, whenever they come. With chords, notes of
    * the chord that were already heard may sound again at no cost, as the whole chord is strummed again. */
@@ -767,7 +796,11 @@ var Matcher = class {
     let byTime = near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b))), facts = [];
     for (let pitch of heard.pitches) {
       let off = (i) => (pitch - this.song.notes[i].pitch) * 100, note = byTime.find((i) => this.open.has(i) && Math.abs(off(i)) <= 60);
-      note !== void 0 ? (this.open.delete(note), facts.push({ kind: "played", note, centsOff: Math.round(off(note)), lateBy: late(note) })) : again.some((i) => Math.abs(off(i)) <= 60) || facts.push({ kind: "wrong", near: byTime[0] ?? null, pitch });
+      if (note !== void 0) {
+        this.open.delete(note);
+        let lateBy = late(note), leeway2 = this.side(note, lateBy);
+        facts.push({ kind: "played", note, centsOff: Math.round(off(note)), lateBy, ...leeway2 && { leeway: leeway2 } });
+      } else again.some((i) => Math.abs(off(i)) <= 60) || facts.push({ kind: "wrong", near: byTime[0] ?? null, pitch });
     }
     return facts;
   }
@@ -837,6 +870,8 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   /** When this round began, on the game's clock. Nothing heard before then belongs to it. */
   roundAt = 0;
   rest = RESULT_SECONDS;
+  leeway = [];
+  showTiming = !1;
   /** The game's own clock stops while paused. */
   pausedAt = null;
   pausedFor = 0;
@@ -877,6 +912,9 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   }
   setRest(rest) {
     this.rest = rest, this.send();
+  }
+  setShowTiming(show) {
+    this.showTiming = show, this.send();
   }
   setStrictness(level) {
     this.strictness = level, this.screen === "playing" && this.matcher && this.hint(), this.send();
@@ -960,7 +998,7 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   /** Keeping the score shows it during the count. */
   beginRound(keepScore = !1) {
     let song = this.song, now2 = this.clock();
-    this.screen = "playing", this.heard = null, keepScore || (this.result = null), this.tries = this.startsAt = 0, this.facts = [], this.marks = song.notes.map(() => null), this.matcher = new Matcher(song, { chords: this.hearsChords }), this.run = new StrumRun(), this.conductor = new Conductor(song, this.round, now2), this.roundAt = now2, this.plays++, this.began = this.parts.now(), this.skipped = 0, this.round.mode === "waits" && this.conductor.holdFor(this.matcher.next(), now2), this.hint();
+    this.screen = "playing", this.heard = null, keepScore || (this.result = null), this.tries = this.startsAt = 0, this.facts = [], this.marks = song.notes.map(() => null), this.conductor = new Conductor(song, this.round, now2), this.roundAt = now2, this.leeway = leeway(song, this.conductor.seconds(1)), this.matcher = new Matcher(song, { chords: this.hearsChords, leeway: this.leeway }), this.run = new StrumRun(), this.plays++, this.began = this.parts.now(), this.skipped = 0, this.round.mode === "waits" && this.conductor.holdFor(this.matcher.next(), now2), this.hint();
   }
   endRound(now2) {
     if (this.round.mode === "keepsTime") {
@@ -1055,6 +1093,8 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
       canSkip: this.canSkip,
       result: this.result,
       rest: this.rest,
+      leeway: this.leeway,
+      showTiming: this.showTiming,
       paused: this.pausedAt !== null,
       listening: this.listening,
       problem: this.problem
@@ -1290,8 +1330,8 @@ var simpleScorer = {
     if (fact.kind === "cannotTell") return { note: fact.note, good: null, why: "notJudged" };
     if (fact.kind === "missed") return { note: fact.note, good: 0, why: "missed" };
     if (fact.kind === "wrongChord") return { note: fact.note, good: 0, why: "wrongChord" };
-    let off = Math.abs(fact.lateBy);
-    return round2.mode === "waits" || off <= 0.08 ? { note: fact.note, good: 1, why: "right" } : { note: fact.note, good: off <= 0.15 ? 0.7 : 0.4, why: fact.lateBy < 0 ? "early" : "late" };
+    let off = Math.abs(fact.lateBy), onTime = fact.leeway?.full ?? 0.08, close = fact.leeway?.close ?? 0.15;
+    return round2.mode === "waits" || off <= onTime ? { note: fact.note, good: 1, why: "right" } : { note: fact.note, good: off <= close ? 0.7 : 0.4, why: fact.lateBy < 0 ? "early" : "late" };
   },
   score(facts, _song, round2) {
     let marks = facts.map((f) => simpleScorer.mark(f, round2)).filter((m) => m !== null && m.good !== null);
@@ -1339,9 +1379,11 @@ var tab_default = `/* Colours, type and glow come from shared/themes.ts, so noth
 .screen .note.right rect{fill:var(--good);filter:drop-shadow(0 0 var(--glow) var(--good))}.screen .note.right .mark{fill:var(--good)}/* Green says it, and the word would run into the next note. */.screen .note.right[data-narrow] .mark{display:none}.screen .note.early rect,.screen .note.late rect{fill:var(--ink)}
 .screen .note.missed rect,.screen .note.notJudged rect{fill:var(--panel);stroke:var(--soft);stroke-dasharray:4 4}.screen .note.missed .fret,.screen .note.notJudged .fret{fill:var(--soft)}
 .screen .note.wrongChord rect{fill:var(--sharp)}.screen .note.wrongChord .mark{fill:var(--sharp)}
-.screen .ghost rect{fill:var(--back);stroke:var(--ink);stroke-width:2.5;stroke-dasharray:6 4}.screen .ghost text{font-weight:700;fill:var(--ink)}
+/* Show timing: the due note's leeway, by strength rather than colour alone, so it reads in one-colour looks. */
+.screen .timing rect{fill:var(--good);stroke:var(--good);stroke-width:2}.screen .timing .close{fill-opacity:.3;stroke-dasharray:5 4}.screen .timing .full{fill-opacity:.55}
+.screen .ghost rect{fill:none;stroke:var(--ink);stroke-width:2.5;stroke-dasharray:6 4}.screen .ghost text{font-weight:700;fill:var(--ink)}
 .screen .help{position:absolute;right:0;bottom:0;display:flex;gap:10px;align-items:center}.screen .help button{background:var(--back)}.screen .help button[hidden]{display:none}.screen .heard{margin:0!important;padding:4px 14px;border-radius:var(--round);background:var(--panel);color:var(--ink);font-size:19px;font-weight:600}.screen .heard:empty{display:none}
-.screen .count{position:absolute;inset:0;display:grid;place-items:center;font-size:min(34vh,130px);font-weight:750;pointer-events:none;text-shadow:0 0 calc(var(--glow) * 3) var(--back),0 0 var(--glow) var(--back)}
+.screen .count{position:absolute;inset:0 auto 0 0;display:grid;place-items:center;font-weight:750;pointer-events:none;text-shadow:0 0 calc(var(--glow) * 3) var(--back),0 0 var(--glow) var(--back)}
 .screen .message{position:absolute;inset:0;margin:auto;width:min(88%,440px);height:fit-content;padding:14px 22px;border-radius:calc(var(--round) + 4px);background:var(--ink);color:var(--back);text-align:center;font-size:20px;font-weight:600}.screen .message[hidden]{display:none}.screen .message strong{display:block;font-size:52px;line-height:1}
 `;
 
@@ -1411,6 +1453,8 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
   /** The speed the spacing is for. */
   speed = 1;
   beat = 60;
+  /** Where the timing bands go: as tall as the line, so they show above and below the notes. */
+  band = { top: 0, height: 0 };
   /** The notes whose mark is put in words: each single note, and one note of each chord (chord-marks.ts). */
   worded = [];
   constructor(place, actions) {
@@ -1438,13 +1482,13 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
     }), this.move(s), this.words(s);
   }
   build(song) {
-    let board = make("div", "board"), lanes = svg("svg", { role: "img", "aria-label": "Notes moving along the strings" }), moving = svg("g"), ghost = svg("g", { class: "ghost" }), blocks = song.notes.map((n2) => {
+    let board = make("div", "board"), lanes = svg("svg", { role: "img", "aria-label": "Notes moving along the strings" }), moving = svg("g"), ghost = svg("g", { class: "ghost" }), timing = svg("g", { class: "timing" }), blocks = song.notes.map((n2) => {
       let g = svg("g", { class: "note" });
       return g.append(svg("rect", { rx: 7 }), svg("text", { class: "fret", "text-anchor": "middle" }, String(n2.fret)), svg("text", { class: "mark" })), g;
     });
     moving.append(...blocks), this.worded = wordsShownOn(song.notes);
     let title = make("h1", "", song.title), tempo = make("p", "speed"), heard = make("p", "heard"), skip = button("Skip this note", () => this.actions.skip()), count3 = make("div", "count"), message = make("div", "message"), controls = make("div", "buttons");
-    message.setAttribute("role", "status"), heard.setAttribute("role", "status"), board.append(lanes, make("div", "help", heard, skip), count3, message), this.parts = { lanes, moving, ghost, blocks, title, speed: tempo, heard, skip, board, count: count3, message, controls }, this.screen.replaceChildren(make("section", "play", make("header", "", title, tempo), board, controls)), this.said = "", this.width = this.height = 0, this.layOut();
+    message.setAttribute("role", "status"), heard.setAttribute("role", "status"), board.append(lanes, make("div", "help", heard, skip), count3, message), this.parts = { lanes, moving, ghost, timing, blocks, title, speed: tempo, heard, skip, board, count: count3, message, controls }, this.screen.replaceChildren(make("section", "play", make("header", "", title, tempo), board, controls)), this.said = "", this.width = this.height = 0, this.layOut();
   }
   y(string) {
     return this.gap * (string - 0.1);
@@ -1479,24 +1523,46 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
         for (let k in to) e.setAttribute(k, String(to[k]));
       };
       g.toggleAttribute("data-narrow", wide < 60), set(rect, { x, y: y - gap * 0.4, width: wide, height: gap * 0.8 }), set(fret, { x: x + Math.min(wide / 2, gap * 0.42), y: y + big * 0.35, "font-size": big }), set(mark, { x: x + 2, y: y - gap * 0.46, "font-size": small });
-    }), lanes.replaceChildren(clip, ...still, clipped, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }), ghost);
+    }), this.band = { top: top - gap * 0.5, height: low - top + gap * 0.95 }, lanes.replaceChildren(clip, ...still, this.parts.timing, ghost, clipped, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }));
+    let between = this.line - 24 - 6;
+    Object.assign(this.parts.count.style, { left: "24px", width: `${between}px`, fontSize: `${Math.round(Math.min(between * 0.9, room * 0.6))}px` });
   }
   move(s) {
     let { moving, ghost, count: count3, heard, skip } = this.parts, song = this.song;
     moving.setAttribute("transform", `translate(${this.line - s.position * this.beat} 0)`);
     let next2 = s.marks.findIndex((m) => !m), due2 = next2 < 0 || s.screen !== "playing" ? [] : song.notes.filter((n2, i) => n2.start === song.notes[next2].start && !s.marks[i]), key2 = due2.map((n2) => `${n2.string}-${n2.fret}`).join() + this.width + this.gap;
-    ghost.dataset.key !== key2 && (ghost.dataset.key = key2, ghost.replaceChildren(...due2.flatMap((n2) => [svg("rect", { x: this.line, y: this.y(n2.string) - this.gap * 0.42, width: this.gap * 0.84, height: this.gap * 0.84, rx: 8 }), svg("text", { x: this.line + this.gap * 0.42, y: this.y(n2.string) + this.gap * 0.18, "font-size": this.gap * 0.52, "text-anchor": "middle" }, String(n2.fret))])));
+    ghost.dataset.key !== key2 && (ghost.dataset.key = key2, ghost.replaceChildren(...due2.flatMap((n2) => [svg("rect", { x: this.line, y: this.y(n2.string) - this.gap * 0.42, width: this.gap * 0.84, height: this.gap * 0.84, rx: 8 }), svg("text", { x: this.line + this.gap * 0.42, y: this.y(n2.string) + this.gap * 0.18, "font-size": this.gap * 0.52, "text-anchor": "middle" }, String(n2.fret))]))), this.timing(s, next2);
     let said = s.screen === "playing" && !s.paused && !s.problem ? heardText(s.heard, due2.map((n2) => n2.pitch), s.refusedChord) : "";
     heard.textContent !== said && (heard.textContent = said), skip.hidden = !s.canSkip || s.paused || !!s.problem;
-    let left = s.round.mode === "keepsTime" && s.position < s.startsAt && s.screen === "playing" && !s.problem ? String(Math.ceil(s.startsAt - s.position)) : "", into = this.parts.message.querySelector(".count-in") ?? count3, shown2 = into === count3 ? left : left || "\xA0";
-    into.textContent !== shown2 && (into.textContent = shown2), into !== count3 && count3.textContent && (count3.textContent = "");
+    let left = s.round.mode === "keepsTime" && s.position < s.startsAt && s.screen === "playing" && !s.problem ? String(Math.ceil(s.startsAt - s.position)) : "";
+    count3.textContent !== left && (count3.textContent = left);
+  }
+  /** With "Show timing", the due note's leeway as two bands around the line: full marks, then 0.7. The
+   * note scores best when its front edge reaches the line inside the strong band. */
+  timing(s, next2) {
+    let { timing } = this.parts, song = this.song, w = s.leeway[next2], round2 = s.round, show = s.showTiming && round2.mode === "keepsTime" && s.screen === "playing" && !s.problem && next2 >= 0 && w, perSecond = show && round2.mode === "keepsTime" ? this.beat / (60 / song.tempo / round2.speed) : 0, key2 = show ? `${next2} ${perSecond} ${this.band.top} ${this.band.height}` : "";
+    if (timing.dataset.key === key2) return;
+    if (timing.dataset.key = key2, !show) {
+      timing.replaceChildren();
+      return;
+    }
+    let band = (kind, early, late) => svg("rect", {
+      class: kind,
+      x: this.line - early * perSecond,
+      y: this.band.top,
+      width: (early + late) * perSecond,
+      height: this.band.height
+    });
+    timing.replaceChildren(band("close", w.early.close, w.late.close), band("full", w.early.full, w.late.full));
   }
   words(s) {
     let { title, speed: tempo, message, controls } = this.parts, state = JSON.stringify([s.screen, s.round, s.roundNumber, s.result, s.rest, s.paused, s.problem, s.listening]);
     if (state === this.said) return;
-    this.said = state, title.textContent = s.song.title, tempo.textContent = `Round ${Math.max(1, s.roundNumber)} \xB7 ${speed(s.round)}`;
-    let lines = s.problem ? [problemText(s.problem, s.listening === "starting")] : s.paused ? [pausedText(s.listening === "starting")] : s.result ? [`${s.result.score}%`, nextRound(s.result.of, s.result.next)] : [];
-    message.className = `message ${s.result && !s.problem && !s.paused ? "result" : ""}`, message.hidden = !lines.length, message.replaceChildren(...lines.map((l, i) => make(i || lines.length === 1 ? "p" : "strong", "", l))), s.result && s.screen === "playing" && s.round.mode === "keepsTime" && !s.problem && !s.paused && message.append(make("strong", "count-in"));
+    this.said = state;
+    let counting = !!s.result && s.screen === "playing" && s.round.mode === "keepsTime" && !s.problem && !s.paused;
+    title.textContent = s.song.title, tempo.textContent = counting ? `${s.result.score}% \xB7 ${nextRound(s.result.of, s.result.next)}` : `Round ${Math.max(1, s.roundNumber)} \xB7 ${speed(s.round)}`;
+    let lines = s.problem ? [problemText(s.problem, s.listening === "starting")] : s.paused ? [pausedText(s.listening === "starting")] : s.result && !counting ? [`${s.result.score}%`, nextRound(s.result.of, s.result.next)] : [];
+    message.className = `message ${s.result && !s.problem && !s.paused ? "result" : ""}`, message.hidden = !lines.length, message.replaceChildren(...lines.map((l, i) => make(i || lines.length === 1 ? "p" : "strong", "", l)));
     let start2 = button("Start", () => this.actions.start(), "main");
     start2.disabled = s.listening === "starting", controls.replaceChildren(...[
       s.screen === "finished" ? button("Play again", () => this.actions.playAgain(), "main") : s.problem === "cannotHearChords" ? null : s.problem ? start2 : s.paused ? button("Carry on", () => this.actions.resume(), "main") : s.screen === "roundOver" && s.rest === "tap" ? button("Next round", () => this.actions.nextRound(), "main") : button("Pause", () => this.actions.pause()),
@@ -1613,6 +1679,20 @@ function startGame(place, { library: library2, openMicrophone: openMicrophone2, 
     } catch {
     }
   }, useRest();
+  let showTiming = $("showTiming");
+  showTiming.checked = (() => {
+    try {
+      return localStorage.getItem("showTiming") === "on";
+    } catch {
+      return !1;
+    }
+  })(), showTiming.onchange = () => {
+    controller.setShowTiming(showTiming.checked);
+    try {
+      localStorage.setItem("showTiming", showTiming.checked ? "on" : "off");
+    } catch {
+    }
+  }, controller.setShowTiming(showTiming.checked);
   let saved = (name2) => {
     try {
       return localStorage.getItem(name2);
@@ -1652,9 +1732,15 @@ var BUILT_IN = [
   "v=1&title=Jingle%20Bells%20chorus&for=guitar&tempo=110&beats=4&notes=2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
   "v=1&title=Jingle%20Bells&for=guitar&tempo=110&beats=4&notes=4-0:1,2-0:1,3-2:1,3-0:1/4-0:3,4-0:0.5,4-0:0.5/4-0:1,2-0:1,3-2:1,3-0:1/4-2:4/4-2:1,2-1:1,2-0:1,3-2:1/4-4:4/2-3:1,2-3:1,2-1:1,3-2:1/2-0:4/4-0:1,2-0:1,3-2:1,3-0:1/4-0:4/4-0:1,2-0:1,3-2:1,3-0:1/4-2:3,4-2:1/4-2:1,2-1:1,2-0:1,3-2:1/2-3:1,2-3:1,2-3:1,2-3:1/1-0:1,2-3:1,2-1:1,3-2:1/3-0:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
   "v=1&title=A%20minor%20pentatonic&for=guitar&tempo=80&beats=4&notes=6-5:1,6-8:1,5-5:1,5-7:1/4-5:1,4-7:1,3-5:1,3-7:1/2-5:1,2-8:1,1-5:1,1-8:1",
+  "v=1&title=Jingle%20Bells%20chords&for=guitar&tempo=90&beats=4&notes=6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1",
+  "v=1&title=We%20Wish%20You%20a%20Merry%20Christmas%20chords&for=guitar&tempo=80&beats=3&notes=6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1/4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1/6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1/5-3+4-2+3-0+2-1+1-0:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1,5-0+4-2+3-0+2-2+1-0:1/4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1/6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1,6-0+5-2+4-2+3-0+2-0+1-0:1/5-3+4-2+3-0+2-1+1-0:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1",
+  "v=1&title=Silent%20Night%20chords&for=guitar&tempo=72&beats=3&notes=6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1,5-3+4-2+3-0+2-1+1-0:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1/6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1,6-3+5-2+4-0+3-0+2-0+1-3:1",
   // The same as the link sent for the ukulele, so a copy saved from it is the same song.
   "v=1&title=Jingle%20Bells%20ukulele&for=ukulele&tempo=90&beats=4&notes=2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-0:1,3-2:1,3-2:1,2-0:1/3-2:2,2-3:2/2-0:1,2-0:1,2-0:2/2-0:1,2-0:1,2-0:2/2-0:1,2-3:1,3-0:1.5,3-2:0.5/2-0:4/2-1:1,2-1:1,2-1:1.5,2-1:0.5/2-1:1,2-0:1,2-0:1,2-0:0.5,2-0:0.5/2-3:1,2-3:1,2-1:1,3-2:1/3-0:4",
-  "v=1&title=First%20ukulele%20notes&for=ukulele&tempo=70&beats=4&notes=3-0:1,3-2:1,2-0:1,2-1:1/2-3:2,1-0:2"
+  "v=1&title=First%20ukulele%20notes&for=ukulele&tempo=70&beats=4&notes=3-0:1,3-2:1,2-0:1,2-1:1/2-3:2,1-0:2",
+  "v=1&title=Jingle%20Bells%20chords&for=ukulele&tempo=80&beats=4&notes=4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-2+3-0+2-1+1-0:2,4-2+3-0+2-1+1-0:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-2+2-3+1-2:2,4-0+3-2+2-3+1-2:2/4-0+3-2+2-1+1-2:2,4-0+3-2+2-1+1-2:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-2+3-0+2-1+1-0:2,4-2+3-0+2-1+1-0:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2/4-0+3-2+2-1+1-2:2,4-0+3-2+2-1+1-2:2/4-0+3-0+2-0+1-3:2,4-0+3-0+2-0+1-3:2",
+  "v=1&title=We%20Wish%20You%20a%20Merry%20Christmas%20chords&for=ukulele&tempo=70&beats=3&notes=4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1/4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1/4-2+3-0+2-1+1-0:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1/4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1,4-2+3-0+2-0+1-0:1/4-2+3-0+2-1+1-0:1,4-0+3-2+2-3+1-2:1,4-0+3-2+2-3+1-2:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1",
+  "v=1&title=Silent%20Night%20chords&for=ukulele&tempo=70&beats=3&notes=4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1,4-0+3-2+2-1+1-2:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1,4-2+3-0+2-1+1-0:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1/4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1,4-0+3-0+2-0+1-3:1"
 ], WITH_CHORDS = [
   "v=1&title=Chords%20and%20bass&for=guitar&tempo=70&beats=4&notes=6-0+5-2+4-2:2,5-0+4-2+3-2:2/6-0:4+1-0:1,1-3:1,2-0:1,1-0:1"
 ];
@@ -1739,13 +1825,9 @@ var OneMicrophone = class {
 
 // src/shared/settings.ts
 function addSettings(gear, sheet, looks, current, use2) {
-  let list = sheet.querySelector("fieldset");
-  for (let look2 of looks) {
-    let label = document.createElement("label"), choice = document.createElement("input");
-    choice.type = "radio", choice.name = "look", choice.value = look2, choice.checked = look2 === current, choice.onchange = () => use2(look2), label.append(choice, look2[0].toUpperCase() + look2.slice(1)), list.append(label);
-  }
-  gear.onclick = () => {
-    sheet.showModal(), list.querySelector("input:checked")?.focus();
+  let menu2 = sheet.querySelector("#look");
+  menu2.replaceChildren(...looks.map((look2) => new Option(look2[0].toUpperCase() + look2.slice(1), look2))), menu2.value = current, menu2.onchange = () => use2(menu2.value), gear.onclick = () => {
+    sheet.showModal(), menu2.focus();
   }, sheet.onclick = (e) => {
     e.target === sheet && sheet.close();
   };
@@ -1784,6 +1866,9 @@ var StayAwake = class {
     }
   }
 };
+
+// src/shared/default-look.ts
+var DEFAULT_LOOK = "console";
 
 // src/shared/themes.ts
 var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Roboto Mono","Cascadia Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace', THEMES = {
@@ -2352,7 +2437,7 @@ function layout(strings, head) {
       let postX2 = 143 + 69 * i / (n2 - 1), postY2 = 238 - 192 * i / (n2 - 1);
       return { postX: postX2, postY: postY2, postRadius: 8, stringX: postX2, pegX: postX2 - 49, pegY: postY2 - 17.6, pegAngle: 19.8, nutX, endX, side: "left" };
     }
-    let left = head.left.includes(i), side = left ? head.left : head.right, up = side.indexOf(i), open = head.shape === "open", postX = open ? 134 - up : 126 + 4 * up, pegX = open ? 82 - 2.7 * up : 74, postY = open ? 232 - 63 * up : 205 - 95 * up, mirror = (x) => left ? x : 360 - x;
+    let left = head.left.includes(i), side2 = left ? head.left : head.right, up = side2.indexOf(i), open = head.shape === "open", postX = open ? 134 - up : 126 + 4 * up, pegX = open ? 82 - 2.7 * up : 74, postY = open ? 232 - 63 * up : 205 - 95 * up, mirror = (x) => left ? x : 360 - x;
     return { postX: mirror(postX), postY, postRadius: 11, stringX: mirror(postX + (open ? 6 : 0)), pegX: mirror(pegX), pegY: postY, pegAngle: left ? 0 : 180, nutX, endX, side: left ? "left" : "right" };
   });
 }
@@ -2573,9 +2658,9 @@ var GAUGE = { pivot: 74, y: 452, radius: 80, spread: 60 }, HeadstockView = class
     say(this.advice, advice), this.advice.classList.toggle("faded", !shown2.live), say(this.caption, caption);
   }
   gauges({ last: p, secondsAgo }) {
-    let side = this.places[this.requested].side;
+    let side2 = this.places[this.requested].side;
     for (let s of ["left", "right"]) {
-      let g = this.svg.querySelector(`.gauge.${s}`), here = s === side;
+      let g = this.svg.querySelector(`.gauge.${s}`), here = s === side2;
       if (g.classList.toggle("here", here), g.classList.toggle("read", here && p !== null), !here || !p) continue;
       let angle = p.needle * GAUGE.spread * (s === "left" ? 1 : -1);
       g.querySelectorAll(".needle").forEach((n2) => {
@@ -2587,15 +2672,15 @@ var GAUGE = { pivot: 74, y: 452, radius: 80, spread: 60 }, HeadstockView = class
       oldText.textContent !== old && (oldText.textContent = old);
     }
   }
-  gauge(side) {
-    let d = side === "left" ? -1 : 1, { y, radius: r, spread } = GAUGE, x = 180 + d * GAUGE.pivot, middle = 180 + d * 118, at = (v, radius) => {
+  gauge(side2) {
+    let d = side2 === "left" ? -1 : 1, { y, radius: r, spread } = GAUGE, x = 180 + d * GAUGE.pivot, middle = 180 + d * 118, at = (v, radius) => {
       let a = v * spread * Math.PI / 180;
       return `${(x + d * radius * Math.cos(a)).toFixed(1)} ${(y - radius * Math.sin(a)).toFixed(1)}`;
     }, arc = (radius) => `M${at(1, radius)}A${radius} ${radius} 0 0 ${d < 0 ? 0 : 1} ${at(-1, radius)}`, ticks = Array.from({ length: 13 }, (_, i) => {
       let v = (i - 6) / 6;
       return `M${at(v, r)}L${at(v, r - (i % 3 ? 7 : 15))}`;
     }).join(""), needle2 = `<g class="needle" style="transform-origin:${x}px ${y}px"><path d="M${x} ${y - 4}L${x + d * 58} ${y - 1}V${y + 1}L${x} ${y + 4}Z"/><circle cx="${x}" cy="${y}" r="5.5"/></g>`, wave = (n2, way) => `M${middle + way * (18 + n2 * 5)} ${316 - n2 * 2}q${way * (4 + n2)} ${5 + n2 * 2} 0 ${10 + n2 * 4}`;
-    return `<g class="gauge ${side}">
+    return `<g class="gauge ${side2}">
       <g class="old"><path d="${arc(r + 3)}${arc(r - 3)}"/><path d="${ticks}"/>${needle2}
         <text class="reading" x="${middle}" y="346" text-anchor="middle"></text>
         <g class="tag"><rect x="${middle - 37}" y="352" width="74" height="15" rx="4"/><text x="${middle}" y="363" text-anchor="middle">LAST HEARD</text></g></g>
@@ -2760,11 +2845,11 @@ var CROP2 = { x: -14, y: 8, width: 388, height: 534 }, GAUGE2 = { pivot: 66, y: 
     let { advice, caption } = instructions(s, now2, `String ${stringNumber(instrument, string)}, ${target.name}`);
     say(this.find(".count"), `${progress.done.filter(Boolean).length} of ${instrument.strings.length} in tune`), say(this.find("#advice"), advice), this.find("#advice").classList.toggle("faded", !now2.live), say(this.find("#caption"), caption), this.find("#caption").classList.toggle("long", caption.length > 42), this.gauges(now2, s, target.hz, layout(instrument.strings.length, s.head)[string].side);
   }
-  gauges({ last: p, live, checkPeg, secondsAgo }, { listening, problem }, target, side) {
+  gauges({ last: p, live, checkPeg, secondsAgo }, { listening, problem }, target, side2) {
     let cents = p?.cents ?? 0, full = p ? readingText(p) : "", words = full.length > 16 ? full.replace(" cents", "\xA2") : full, reading = checkPeg ? "CHECK THE PEG" : words || { yes: "Listening\u2026", starting: "Starting\u2026", no: "Not listening" }[listening];
     for (let s of ["left", "right"]) {
       let g = this.svg.querySelector(`.gauge.${s}`), text2 = (css, words2) => say(g.querySelector(css), words2);
-      g.setAttribute("class", `gauge ${s} ${s === side ? "here" : ""} ${p ? "read" : ""} ${cents > 100 ? "above" : cents < -100 ? "below" : ""}`), text2(".wanted", noteName(target).join("")), text2(".reading", reading), text2(".age", p && !live ? `Heard ${agoText(secondsAgo)}` : ""), text2(".cents", p ? centsText(cents) : ""), text2(".sounding", p ? noteName(heardHz(target, cents)).join("") : ""), text2(".heard", p && !problem ? `Heard ${hz2(heardHz(target, cents))}` : ""), text2(".target", problem ? "" : `Target ${hz2(target)}`), g.querySelector(".needle").style.transform = `rotate(${(p?.needle ?? 0) * GAUGE2.spread * (s === "left" ? 1 : -1)}deg)`, g.querySelector(".note").setAttribute("transform", `translate(0 ${cents > 5 ? 38 : -27})`);
+      g.setAttribute("class", `gauge ${s} ${s === side2 ? "here" : ""} ${p ? "read" : ""} ${cents > 100 ? "above" : cents < -100 ? "below" : ""}`), text2(".wanted", noteName(target).join("")), text2(".reading", reading), text2(".age", p && !live ? `Heard ${agoText(secondsAgo)}` : ""), text2(".cents", p ? centsText(cents) : ""), text2(".sounding", p ? noteName(heardHz(target, cents)).join("") : ""), text2(".heard", p && !problem ? `Heard ${hz2(heardHz(target, cents))}` : ""), text2(".target", problem ? "" : `Target ${hz2(target)}`), g.querySelector(".needle").style.transform = `rotate(${(p?.needle ?? 0) * GAUGE2.spread * (s === "left" ? 1 : -1)}deg)`, g.querySelector(".note").setAttribute("transform", `translate(0 ${cents > 5 ? 38 : -27})`);
     }
   }
   mark(css, test) {
@@ -2825,12 +2910,12 @@ function peg2(p, number, name2, i, crowded) {
       <path class="tick" d="M${tag + d * 19 - 12} ${y + 0.5}l4 4.5l7 -9.5"/><text x="${tag + d * 19 + 8}" y="${y + 5.5}">${number}</text></g>
     <text class="number" x="${x}" y="${y + 6}">${number}</text></g>`;
 }
-function gauge(side) {
-  let d = side === "left" ? -1 : 1, { y, outer, inner, spread } = GAUGE2, x = 180 + d * GAUGE2.pivot, label = 180 + d * 124, at = (v, radius) => {
+function gauge(side2) {
+  let d = side2 === "left" ? -1 : 1, { y, outer, inner, spread } = GAUGE2, x = 180 + d * GAUGE2.pivot, label = 180 + d * 124, at = (v, radius) => {
     let a = v * spread * Math.PI / 180;
     return `${(x + d * radius * Math.cos(a)).toFixed(1)} ${(y - radius * Math.sin(a)).toFixed(1)}`;
   }, arc = (from, to, r, start2 = "M") => `${start2}${at(from, r)}A${r} ${r} 0 0 ${d > 0 == from > to ? 1 : 0} ${at(to, r)}`, band = (from, to) => `${arc(from, to, outer)}${arc(to, from, inner, "L")}Z`, ticks = (some, length) => some.flatMap((c) => [c, -c]).map((c) => `M${at(needle(c), inner - 3)}L${at(needle(c), inner - 3 - length)}`).join(""), middle = needle(MIDDLE_CENTS), noteX = x + d * 20, wave = (n2, way) => `M${noteX + way * (17 + n2 * 4)} ${y - 5 - 4 - n2 * 2}q${way * (3 + n2)} ${4 + n2 * 2} 0 ${8 + n2 * 4}`, box = (middle2, top, w, h) => `M${middle2 - w / 2 + 7} ${top}H${middle2 + w / 2 - 7}l7 7V${top + h - 7}l-7 7H${middle2 - w / 2 + 7}l-7 -7V${top + 7}Z`, beyond = (v, css) => `<path class="${css}" d="M${at(v * 1.09, inner - 1)}L${at(v * 1.17, (inner + outer) / 2)}L${at(v * 1.09, outer + 1)}M${at(v * 1.17, inner - 1)}L${at(v * 1.25, (inner + outer) / 2)}L${at(v * 1.17, outer + 1)}"/>`, end = d > 0 ? "start" : "end";
-  return `<g class="gauge ${side}">
+  return `<g class="gauge ${side2}">
     <path class="lead" d="M${label - d * 30} 279H${180 + d * 80}L${180 + d * 69} 290"/><circle class="lead-end" cx="${180 + d * 68}" cy="291" r="2.5"/>
     <path class="label" d="${box(label, 266, 60, 26)}"/><text class="wanted" x="${label}" y="285.5"></text>
     <path class="label wide" d="${box(180 + d * 123, 298, 136, 26)}"/><text class="reading" x="${180 + d * 123}" y="316"></text>
@@ -2989,7 +3074,7 @@ var CROP3 = { x: 20, y: 0, width: 320, height: 548 }, DIAL = { x: 12, y: 75, rad
   show(s) {
     let { instrument, progress } = s, now2 = shown(s.heard), string = progress.requested, target = instrument.strings[string];
     this.controls.show(s), s.head !== this.head && this.draw(instrument, s.head), this.mark("chosen", (i) => i === string), this.mark("done", (i) => progress.done[i] ?? !1), this.mark("suspected", (i) => i === now2.last?.suspected), this.svg.querySelectorAll(".peg").forEach((e, i) => e.setAttribute("aria-pressed", String(i === string)));
-    let side = layout(instrument.strings.length, s.head)[string].side, look2 = `${now2.checkPeg ? "checkPeg" : now2.last?.look ?? "listening"} ${now2.live ? "live" : ""} gauge-${side}`;
+    let side2 = layout(instrument.strings.length, s.head)[string].side, look2 = `${now2.checkPeg ? "checkPeg" : now2.last?.look ?? "listening"} ${now2.live ? "live" : ""} gauge-${side2}`;
     this.svg.setAttribute("class", look2), this.gauge.className = `gauge here ${now2.last ? "read" : ""} ${look2}`;
     let number = stringNumber(instrument, string), { advice, caption } = instructions(s, now2, `String ${number}, ${target.name}`);
     say(this.find(".count"), `${progress.done.filter(Boolean).length} of ${instrument.strings.length}`), say(this.find(".which"), `${number} of ${instrument.strings.length}`), say(this.find(".note"), noteName(target.hz).join("")), say(this.find("#advice"), advice), this.find("#advice").classList.toggle("faded", !now2.live), this.find("#advice").classList.toggle("long", advice.length > 20), say(this.find("#caption"), caption), this.find("#caption").classList.toggle("long", caption.length > 60), this.reading(now2, s.listening, target.hz);
@@ -3027,9 +3112,9 @@ function crosshair(p) {
   return `M${p.postX} ${p.postY - r}v-7M${p.postX} ${p.postY + r}v7M${p.postX - d * r} ${p.postY}h${-d * 6}M${out} ${p.pegY}h${d * 9}`;
 }
 function measures(head) {
-  let [left, right, y] = SPANS[head.shape], bottom = 544, plus = (x, y2) => `M${x - 7} ${y2}h14M${x} ${y2 - 7}v14`, ticks = (from, to, step, make3) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => make3(from + i * step)).join(""), ruler = (side) => {
-    let d = side === "left" ? -1 : 1, x = 180 + d * 74;
-    return `<g class="ruler ${side}"><path class="guide" d="M${x - d * 16} ${305}H${x + d * 6}M${x} ${308}V${bottom}${ticks(322, bottom - 8, 14.5, (y2) => `M${x} ${y2}h${d * 5}`)}${plus(180 + d * 92, 276)}"/>
+  let [left, right, y] = SPANS[head.shape], bottom = 544, plus = (x, y2) => `M${x - 7} ${y2}h14M${x} ${y2 - 7}v14`, ticks = (from, to, step, make3) => Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => make3(from + i * step)).join(""), ruler = (side2) => {
+    let d = side2 === "left" ? -1 : 1, x = 180 + d * 74;
+    return `<g class="ruler ${side2}"><path class="guide" d="M${x - d * 16} ${305}H${x + d * 6}M${x} ${308}V${bottom}${ticks(322, bottom - 8, 14.5, (y2) => `M${x} ${y2}h${d * 5}`)}${plus(180 + d * 92, 276)}"/>
       <path class="arrow" d="M${x} ${305}l-2.6 8h5.2ZM${x} ${bottom}l-2.6 -8h5.2Z"/></g>`;
   };
   return `<path class="guide" d="M${left} ${y - 5}v${head.shape === "inline" ? 14 : 24}M${right} ${y - 5}v${head.shape === "inline" ? 14 : 24}M${left} ${y}H${right}M${(left + right) / 2} ${y - 5}v5"/>
@@ -3615,8 +3700,8 @@ function pick(heads2, saved, offer, walk, id) {
 }
 var back = (walk) => walk.at > 0 ? { at: walk.at - 1, picked: walk.picked } : null, CARD = 63 / 88;
 function fitCards({ width, height, gap }) {
-  let side = Math.max(0, Math.min(height * CARD, (width - gap) / 2)), stack = Math.max(0, Math.min((height - gap) / 2 * CARD, width)), stacked = stack > side * 1.15;
-  return { stacked, width: Math.max(0, Math.floor(stacked ? stack : side)) };
+  let side2 = Math.max(0, Math.min(height * CARD, (width - gap) / 2)), stack = Math.max(0, Math.min((height - gap) / 2 * CARD, width)), stacked = stack > side2 * 1.15;
+  return { stacked, width: Math.max(0, Math.floor(stacked ? stack : side2)) };
 }
 
 // src/session/views/choose.ts
@@ -3986,7 +4071,7 @@ var kept = (() => {
   } catch {
     return "";
   }
-})(), look = Object.hasOwn(THEMES, kept) ? kept : "headstock", screenMenu = $2("view"), tunerView = () => screenMenu.value === BROKEN ? brokenView : VIEWS2[LOOKS[look]?.view ?? "headstock"], use = (name2) => {
+})(), look = Object.hasOwn(THEMES, kept) ? kept : DEFAULT_LOOK, screenMenu = $2("view"), tunerView = () => screenMenu.value === BROKEN ? brokenView : VIEWS2[LOOKS[look]?.view ?? "headstock"], use = (name2) => {
   wear(name2), document.querySelector("meta[name=theme-color]").setAttribute("content", THEMES[name2].back);
 };
 use(look);
