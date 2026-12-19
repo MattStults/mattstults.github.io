@@ -4,6 +4,8 @@
 <style>:root{color-scheme:dark}[hidden]{display:none!important}body::after{content:'';position:fixed;inset:0;pointer-events:none;background:var(--film)}*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:var(--texture,none),var(--back,#000000);color:var(--ink);font:17px/1.4 var(--font);padding:12px max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left))}
 #gear{position:fixed;right:max(8px,env(safe-area-inset-right));bottom:10px;background:none;border:0;border-radius:8px;color:var(--soft);padding:14px;line-height:0}
 @media(orientation:landscape){#gear{top:12px;bottom:auto}}
+/* Upright, the home's songs run down to the bottom right, so there the gear sits by the name, top right, and scrolls with it. */
+@media(orientation:portrait){body:has(.session.home) #gear{position:absolute;top:12px;bottom:auto}}
 /* While a song shows, Settings is a button among the game's own (tab-view.ts), so the gear hides. */
 body:has(.screen .play .board) #gear{display:none}
 #settings{width:min(100%,30em);max-height:100dvh;overflow:auto;margin:auto auto 0;padding:0;border:1.5px solid var(--faint);border-bottom:0;border-radius:calc(var(--round) + 4px) calc(var(--round) + 4px) 0 0;background:var(--panel);color:var(--ink);font:16px var(--font)}
@@ -33,4 +35,4 @@ body:has(.screen .play .board) #gear{display:none}
 <section id="testing" hidden><p>For testing</p><div><label>Screen <select id="view"></select></label><label>Player <select id="player"></select></label><label><input id="sound" type="checkbox"> Player's sound</label></div><p id="timing"></p></section>
 <div class="end"><a href="licenses.txt" target="_blank" rel="noopener">Licenses</a><button>Done</button></div>
 <p>Sound from the microphone stays on this device.</p></form></dialog>
-<script type="module" src="main-498206ef4f.js"></script></body></html>
+<script type="module" src="main-3a1b531698.js"></script></body></html>

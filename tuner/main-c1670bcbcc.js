@@ -200,7 +200,7 @@ var DEFAULT_LOOK = "console";
 
 // src/shared/themes.ts
 var system = "system-ui,sans-serif";
-var typewriter = 'ui-monospace,"SF Mono","Roboto Mono","Cascadia Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace';
+var typewriter = 'Menlo,"Roboto Mono","Cascadia Mono",Consolas,"DejaVu Sans Mono",ui-monospace,monospace';
 var THEMES = {
   headstock: {
     back: "#0f141c",
@@ -249,7 +249,22 @@ var THEMES = {
     letters: "none",
     glow: "6px",
     round: "14px",
-    pressRound: "999px"
+    pressRound: "999px",
+    button1: "#0000",
+    button2: "#0000",
+    button3: "#0000",
+    buttonInk: "#f2f5f8",
+    buttonEdge: "#4a5a69",
+    buttonGlow: "#0000",
+    buttonRound: "999px",
+    chipFill: "#0000",
+    chipInk: "#f5a94a",
+    chipEdge: "#f5a94a",
+    title: "#f2f5f8",
+    titleGlow: "#0000",
+    rows: "rounded",
+    addYes: "#5fe08f",
+    addNo: "#7d8894"
   },
   console: {
     back: "#000000",
@@ -287,7 +302,7 @@ var THEMES = {
     stateNew: "#ffa31a",
     stateOther: "#ffb4a0",
     stateAlready: "#9d95ff",
-    stateBroken: "#ff6600",
+    stateBroken: "#ff2f6e",
     stateInk: "#000000",
     trim: "#b083b8",
     trim2: "#ff8f66",
@@ -298,7 +313,22 @@ var THEMES = {
     letters: "uppercase",
     glow: "6px",
     round: "14px",
-    pressRound: "999px"
+    pressRound: "999px",
+    button1: "#ffb35c",
+    button2: "#9d9dd6",
+    button3: "#ffcc99",
+    buttonInk: "#000000",
+    buttonEdge: "#0000",
+    buttonGlow: "#0000",
+    buttonRound: "999px",
+    chipFill: "#ff6600",
+    chipInk: "#000000",
+    chipEdge: "#ff6600",
+    title: "#ffb35c",
+    titleGlow: "#0000",
+    rows: "capped",
+    addYes: "#ff6600",
+    addNo: "#a8a6d6"
   },
   terminal: {
     back: "#150f07",
@@ -335,7 +365,7 @@ var THEMES = {
     tabInk: "#ffbe66",
     stateNew: "#ffa92b",
     stateOther: "#ffd28a",
-    stateAlready: "#c4832f",
+    stateAlready: "#cc8a35",
     stateBroken: "#ff7145",
     stateInk: "#150f07",
     trim: "#c4832f",
@@ -347,7 +377,22 @@ var THEMES = {
     letters: "none",
     glow: "8px",
     round: "7px",
-    pressRound: "2px"
+    pressRound: "2px",
+    button1: "#0000",
+    button2: "#0000",
+    button3: "#0000",
+    buttonInk: "#ffbe66",
+    buttonEdge: "#c4832f",
+    buttonGlow: "#ffa92b55",
+    buttonRound: "2px",
+    chipFill: "#0000",
+    chipInk: "#ffa51f",
+    chipEdge: "#ffa51f",
+    title: "#ffbe66",
+    titleGlow: "#ffa92b88",
+    rows: "bracketed",
+    addYes: "#ffa92b",
+    addNo: "#c4832f"
   },
   neon: {
     back: "#02060e",
@@ -396,13 +441,29 @@ var THEMES = {
     letters: "none",
     glow: "6px",
     round: "14px",
-    pressRound: "8px"
+    pressRound: "8px",
+    button1: "#0000",
+    button2: "#0000",
+    button3: "#0000",
+    buttonInk: "#e8f8ff",
+    buttonEdge: "#45d5f7",
+    buttonGlow: "#45d5f788",
+    buttonRound: "999px",
+    chipFill: "#0000",
+    chipInk: "#ff9a2e",
+    chipEdge: "#ff9a2e",
+    title: "#7fe6ff",
+    titleGlow: "#45d5f7aa",
+    rows: "chamfered",
+    addYes: "#ff8a3d",
+    addNo: "#2f7dff"
   }
 };
 
 // src/shared/wear.ts
 function wear(name, on = document.documentElement) {
   for (const [what, value] of Object.entries(THEMES[name])) on.style.setProperty(`--${what}`, value);
+  on.dataset["rows"] = THEMES[name].rows;
 }
 
 // src/shared/listening.ts

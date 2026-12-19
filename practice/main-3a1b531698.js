@@ -271,25 +271,25 @@ function readSong(text2, instruments3, longest = 2e4) {
     return found !== "" && n2 >= low && n2 <= high ? n2 : (problems.push({ kind: "setting", name: name3, found }), usual);
   }, name2 = settings.get("for") ?? "guitar", instrument = instruments3.find((i) => i.name.toLowerCase() === name2.toLowerCase());
   if (!instrument) return { problems: [{ kind: "instrument", found: name2 }] };
-  let tempo = number("tempo", 80, 20, 300), beatsPerBar = number("beats", 4, 1, 16), pickup = number("pickup", 0, 0, beatsPerBar), count3 = instrument.strings.length, notes = [], bar = pickup ? 0 : 1, barStart = 0, bars = (settings.get("notes") ?? "").trim().replace(/\s*([,/:])\s*/g, "$1").replace(/ +/g, "+").split("/");
+  let tempo = number("tempo", 80, 20, 300), beatsPerBar = number("beats", 4, 1, 16), pickup = number("pickup", 0, 0, beatsPerBar), count3 = instrument.strings.length, notes = [], bar2 = pickup ? 0 : 1, barStart = 0, bars = (settings.get("notes") ?? "").trim().replace(/\s*([,/:])\s*/g, "$1").replace(/ +/g, "+").split("/");
   bars.at(-1) === "" && bars.pop();
   for (let line2 of bars) {
-    let full = bar === 0 ? pickup : beatsPerBar, at = 0, readable = !0;
+    let full = bar2 === 0 ? pickup : beatsPerBar, at = 0, readable = !0;
     for (let group of line2.split(",")) {
       let parts = group.split("+").map((p) => /^(?:(\d+)-(\d+)|r)(?::(\d*\.?\d+))?$/.exec(p)), lengths = parts.map((p) => p?.[3] === void 0 ? NaN : Number(p[3]));
       for (let i = lengths.length - 2; i >= 0; i--) Number.isNaN(lengths[i]) && (lengths[i] = lengths[i + 1]);
       if (parts.some((p) => !p) || lengths.some((l) => !(l > 0))) {
-        problems.push({ kind: "unreadable", bar, found: group }), readable = !1;
+        problems.push({ kind: "unreadable", bar: bar2, found: group }), readable = !1;
         continue;
       }
       let used = /* @__PURE__ */ new Set();
       parts.forEach((p, i) => {
         if (p[1] === void 0) return;
         let string = Number(p[1]), fret = Number(p[2]), found = `${string}-${fret}`;
-        string < 1 || string > count3 ? problems.push({ kind: "noSuchString", bar, found }) : fret > 24 ? problems.push({ kind: "noSuchFret", bar, found }) : used.has(string) ? problems.push({ kind: "stringTwice", bar, found }) : notes.push({ start: tidy2(barStart + at), length: tidy2(lengths[i]), string, fret, pitch: pitchOf(instrument.strings[count3 - string].hz) + fret }), used.add(string);
+        string < 1 || string > count3 ? problems.push({ kind: "noSuchString", bar: bar2, found }) : fret > 24 ? problems.push({ kind: "noSuchFret", bar: bar2, found }) : used.has(string) ? problems.push({ kind: "stringTwice", bar: bar2, found }) : notes.push({ start: tidy2(barStart + at), length: tidy2(lengths[i]), string, fret, pitch: pitchOf(instrument.strings[count3 - string].hz) + fret }), used.add(string);
       }), at += Math.min(...lengths);
     }
-    readable && Math.abs(at - full) > 0.05 && problems.push({ kind: "barLength", bar, expected: full, found: tidy2(at) }), barStart += full, bar++;
+    readable && Math.abs(at - full) > 0.05 && problems.push({ kind: "barLength", bar: bar2, expected: full, found: tidy2(at) }), barStart += full, bar2++;
   }
   return !notes.length && !problems.length && problems.push({ kind: "noNotes" }), problems.length ? { problems } : (notes.sort((a, b) => a.start - b.start || b.string - a.string), { song: { title: [...(settings.get("title") ?? "").replace(/\p{Surrogate}/gu, "").trim()].slice(0, 80).join("") || "Untitled", instrument: instrument.name, strings: count3, tempo, beatsPerBar, pickup, notes, length: barStart } });
 }
@@ -310,7 +310,7 @@ function splitLinks(text2) {
 }
 var startsLink = (word) => /(?:^|&)v=/.test(word.slice(word.indexOf("#") + 1)), isNotes = (word) => /^[\d:.,/+r-]+$/.test(word) && /\d-\d|(?:^|[,+/])r(?:[:,+/]|$)/.test(word);
 function unwrap(word) {
-  let markdown = word.lastIndexOf("]("), whole = markdown < 0 ? word : word.slice(markdown + 2), lead = /^[<>()[\]"']*/.exec(whole)[0], quotes = lead.includes("'") ? `<>"'` : '<>"', w = whole.slice(lead.length).replace(/([>)\]"'])[,.;:!?]+$/, "$1").replace(new RegExp(`[${quotes}]+$`), ""), count3 = (c) => w.split(c).length - 1, round2 = count3(")") - count3("("), square = count3("]") - count3("[");
+  let markdown = word.lastIndexOf("]("), whole2 = markdown < 0 ? word : word.slice(markdown + 2), lead = /^[<>()[\]"']*/.exec(whole2)[0], quotes = lead.includes("'") ? `<>"'` : '<>"', w = whole2.slice(lead.length).replace(/([>)\]"'])[,.;:!?]+$/, "$1").replace(new RegExp(`[${quotes}]+$`), ""), count3 = (c) => w.split(c).length - 1, round2 = count3(")") - count3("("), square = count3("]") - count3("[");
   for (; ; ) {
     if (w.endsWith(")") && round2 > 0) round2--;
     else if (w.endsWith("]") && square > 0) square--;
@@ -614,6 +614,135 @@ var LEAD = 0.1, SongPreview = class {
     return samples || (samples = pluckSamples(hz4, rate, voice), this.made.set(key2, samples)), samples;
   }
 };
+
+// src/shared/frames/console.ts
+var at1 = (v) => Math.round(v * 10) / 10, clamp = (v, low, high) => Math.max(low, Math.min(high, v)), rect = (cls, x, y, w, h, round2 = 0) => w > 0 && h > 0 ? `<rect class="${cls}" x="${at1(x)}" y="${at1(y)}" width="${at1(w)}" height="${at1(h)}" rx="${at1(round2)}"/>` : "";
+function elbow(cls, x, top, bottom, a, b, end, down, inner = Math.min(b, a) * 0.9) {
+  let outer = Math.min(a * 1.6, a * 0.5 + b * 2, (bottom - top) / 2, (end - x) / 2), d = down ? `M${x} ${top}H${x + a}V${bottom - b - inner}A${inner} ${inner} 0 0 0 ${x + a + inner} ${bottom - b}H${end}V${bottom}H${x + outer}A${outer} ${outer} 0 0 1 ${x} ${bottom - outer}Z` : `M${x} ${bottom}V${top + outer}A${outer} ${outer} 0 0 1 ${x + outer} ${top}H${end}V${top + b}H${x + a + inner}A${inner} ${inner} 0 0 0 ${x + a} ${top + b + inner}V${bottom}Z`;
+  return bottom - top > b + inner && end - x > a + inner ? `<path class="${cls}" d="${d.replace(/\d+\.\d+/g, (v) => String(at1(Number(v))))}"/>` : "";
+}
+function bar(x, end, y, h, blocks) {
+  let room = end - x - 4 * blocks.length, total = blocks.reduce((s, [share]) => s + share, 0), from = x + 4;
+  return blocks.map(([share, cls], i) => {
+    let w = room * share / total, last = i === blocks.length - 1, drawn = last ? rect(cls, from, y, w, h, h / 2) + rect(cls, from, y, w - h / 2, h) : rect(cls, from, y, w, h);
+    return from += w + 4, drawn;
+  }).join("");
+}
+function draw(box2, at) {
+  let { header, footer, lanes: lanes2 } = at, W = box2.width, H = box2.height, edge = 2, upright = at.shape === "upright", left = lanes2.x, a = at.tabs - 4, right = lanes2.x + lanes2.width, middle = lanes2.y + lanes2.height / 2, low = lanes2.y + lanes2.height, topRow = upright ? header.y + header.height : Math.max(header.y + header.height, footer.y + footer.height), reach = Math.min(W * 0.3, 150), parts = [], b = 10, gap = 4, top = clamp(header.y - edge - 2, 3, b), under = Math.ceil(topRow + 5), hb = upright ? b : clamp(Math.floor(lanes2.y) - 1 - under, 2, b), playTop = lanes2.y - gap - b, apart = playTop - (under + hb) >= 16;
+  if (upright) {
+    let split = header.y + header.height / 2;
+    parts.push(elbow("c1", left, edge, split - gap / 2, a, top, left + reach, !1)), parts.push(elbow("c4", left, split + gap / 2, under + hb, a, hb, left + reach, !0));
+  } else
+    parts.push(rect("c1", left, edge, reach, top, top / 2) + rect("c1", left + top, edge, reach - top, top)), parts.push(apart ? rect("c4", left, under, reach, hb, hb / 2) + rect("c4", left + hb, under, reach - hb, hb) : elbow("c4", left, under, middle, a, hb, left + reach, !1, clamp(Math.floor(lanes2.y) - under - hb, 0, Math.min(hb, a) * 0.9)));
+  parts.push(bar(left + reach, right, edge, top, [[3, "c2"], [2, "c3"], [3, "c4"], [2, "c1"]])), parts.push(bar(left + reach, right, under, hb, [[1, "c2"], [1, "c4"], [1, "c3"], [1, "c1"], [1, "c3"]])), apart ? (parts.push(elbow("c1", left, playTop, middle, a, b, left + reach, !1, Math.floor(lanes2.y) - playTop - b)), parts.push(bar(left + reach, right, playTop, b, [[1, "c4"], [2, "c1"], [2, "c1"]]))) : upright && parts.push(rect("c2", left, under + hb + gap, a, middle - (under + hb + gap)));
+  let foot = upright ? b : clamp(H - edge - low - 4, 3, b);
+  return parts.push(elbow("c3", left, middle, low + 4 + foot, a, foot, left + reach, !0, Math.min(Math.min(foot, a) * 0.9, low + 4 - Math.ceil(low)))), parts.push(bar(left + reach, right, low + 4, foot, [[1, "c3"], [1, "c4"], [1, "c2"], [1, "c3"]])), H - edge - (low + 8 + foot) >= 20 && parts.push(rect("c2", left, low + 8 + foot, a, H - edge - (low + 8 + foot))), parts.join("");
+}
+var consoleFrame = (box2, at) => ({
+  svg: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${box2.width} ${box2.height}" width="${box2.width}" height="${box2.height}">${draw(box2, at)}</svg>`,
+  css: "svg{position:absolute;inset:0;display:block}.c1{fill:var(--trim3)}.c2{fill:var(--trim)}.c3{fill:var(--trim2)}.c4{fill:var(--soft)}"
+});
+
+// src/shared/frames/neon.ts
+var at12 = (v) => Math.round(v * 10) / 10, path = (cls, d) => `<path class="${cls}" d="${d.replace(/-?\d+\.\d+/g, (v) => String(at12(Number(v))))}"/>`, dot = (x, y) => `<circle class="dot" cx="${at12(x)}" cy="${at12(y)}" r="2.2"/>`;
+function draw2(box2, at) {
+  let { header, footer, lanes: lanes2 } = at, W = box2.width, H = box2.height, upright = at.shape === "upright", x = lanes2.x + (at.tabs - 4) / 2, from = lanes2.x + at.tabs, right = lanes2.x + lanes2.width, bend = 12, middle = lanes2.y + lanes2.height / 2, low = lanes2.y + lanes2.height, topRow = upright ? header.y + header.height : Math.max(header.y + header.height, footer.y + footer.height), parts = [], trim = [], core = [], top = 4, foot = H - 5;
+  upright ? trim.push(path("tube", `M${x} ${middle}V${top + bend}A${bend} ${bend} 0 0 1 ${x + bend} ${top}H${right - (right - x) * 0.1}`)) : trim.push(path("tube", `M${x} ${top}H${right - (right - x) * 0.1}`), path("tube", `M${x} ${middle}V${topRow + 9}`));
+  let accent = Math.min(top + 7, header.y - 4);
+  core.push(path("accent", `M${x + bend + 14} ${accent}H${x + bend + 14 + (right - x) * 0.22}`)), core.push(path("warm", `M${x} ${middle}V${foot - bend}A${bend} ${bend} 0 0 0 ${x + bend} ${foot}H${right}`)), lanes2.y - topRow >= 20 && trim.push(path("rail", `M${from} ${lanes2.y - 5}H${right}`)), low + 5 < foot - 6 && trim.push(path("rail", `M${from} ${low + 5}H${right}`));
+  let circuit = (y, drop) => {
+    let a = from + 20, turn = from + (right - from) * 0.45, end = right - 24;
+    parts.push(path("line", `M${a} ${y}H${turn}L${turn + drop} ${y + drop}H${end}`), dot(end + 2, y + drop));
+  };
+  return upright && lanes2.y - topRow >= 50 && circuit(topRow + 10, 10), upright && footer.y - low >= 60 && circuit(low + 24, 16), { lines: parts.join(""), trim: trim.join(""), core: core.join("") };
+}
+var neon = (box2, at) => {
+  let drawn = draw2(box2, at), svg2 = (cls, inside) => `<svg xmlns="http://www.w3.org/2000/svg" class="${cls}" viewBox="0 0 ${box2.width} ${box2.height}" width="${box2.width}" height="${box2.height}">${inside}</svg>`;
+  return {
+    svg: svg2("lines", drawn.lines) + svg2("trim", drawn.trim) + svg2("core", drawn.core),
+    css: "svg{position:absolute;inset:0;display:block}path,rect{fill:none;stroke-linecap:round}svg.trim{filter:drop-shadow(0 0 var(--glow) var(--trim3))}svg.core{filter:drop-shadow(0 0 var(--glow) var(--core))}.tube{stroke:var(--trim3);stroke-width:5}.warm{stroke:var(--core);stroke-width:5}.accent{stroke:var(--core);stroke-width:3}.rail{stroke:var(--trim3);stroke-width:2.5}.line{stroke:var(--trim);stroke-width:1.5}.dot{fill:var(--trim2)}"
+  };
+};
+
+// src/shared/frames/plain.ts
+var plain = () => ({ svg: "", css: "" });
+
+// src/shared/frames/tube.ts
+var at13 = (v) => Math.round(v * 10) / 10, clamp2 = (v, low, high) => Math.max(low, Math.min(high, v)), rect2 = (cls, x, y, w, h, round2 = 0) => w > 0 && h > 0 ? `<rect class="${cls}" x="${at13(x)}" y="${at13(y)}" width="${at13(w)}" height="${at13(h)}" rx="${at13(round2)}"/>` : "";
+function elbow2(cls, x, top, bottom, a, b, end, down, inner = Math.min(b, a) * 0.9) {
+  let outer = Math.min(a * 1.6, a * 0.5 + b * 2, (bottom - top) / 2, (end - x) / 2), d = down ? `M${x} ${top}H${x + a}V${bottom - b - inner}A${inner} ${inner} 0 0 0 ${x + a + inner} ${bottom - b}H${end}V${bottom}H${x + outer}A${outer} ${outer} 0 0 1 ${x} ${bottom - outer}Z` : `M${x} ${bottom}V${top + outer}A${outer} ${outer} 0 0 1 ${x + outer} ${top}H${end}V${top + b}H${x + a + inner}A${inner} ${inner} 0 0 0 ${x + a} ${top + b + inner}V${bottom}Z`;
+  return bottom - top > b + inner && end - x > a + inner ? `<path class="${cls}" d="${d.replace(/\d+\.\d+/g, (v) => String(at13(Number(v))))}"/>` : "";
+}
+function draw3(box2, at) {
+  let { header, footer, lanes: lanes2 } = at, W = box2.width, H = box2.height, parts = [], upright = at.shape === "upright", left = lanes2.x, a = at.tabs - 4, right = lanes2.x + lanes2.width, middle = lanes2.y + lanes2.height / 2, low = lanes2.y + lanes2.height, topRow = upright ? header.y + header.height : Math.max(header.y + header.height, footer.y + footer.height), grid = [];
+  for (let x = (lanes2.x + at.tabs) % 24; x < W; x += 24) grid.push(`M${at13(x)} 0V${H}`);
+  for (let y = lanes2.y % 24; y < H; y += 24) grid.push(`M0 ${at13(y)}H${W}`);
+  let edge = rect2("tube", 2.5, 2.5, W - 5, H - 5, clamp2(Math.min(W, H) * 0.05, 10, 28)), strip = (y, h2, start2, blocks) => {
+    let room = right - start2 - 3 * blocks.length, total = blocks.reduce((sum, [share]) => sum + share, 0), from = start2;
+    return blocks.map(([share, cls]) => {
+      let w = room * share / total, r = rect2(cls, from, y, w, h2);
+      return from += w + 3, r;
+    }).join("");
+  }, mid = header.y + header.height / 2, h = clamp2(header.y - (upright ? 6 : 8), 2, 6), foot = upright ? footer.y - 8 : H - 5, turn = left + a + 24;
+  upright ? (parts.push(elbow2("amber", left, 4, mid, a, h, turn, !1, 3)), parts.push(rect2("deep", left, mid + 3, a, middle - (mid + 3)))) : parts.push(rect2("deep", left, Math.ceil(topRow + 6), a, middle - Math.ceil(topRow + 6))), parts.push(elbow2("dim", left, middle, foot, a, h, turn, !0, 3)), parts.push(strip(4, h, upright ? turn + 3 : left, [[4, "deep"], [3, "amber"], [3, "deep"], [4, "amber"], [3, "deep"], [2, "amber"]])), parts.push(strip(foot - h, h, turn + 3, [[3, "amber"], [2, "deep"], [4, "amber"], [2, "deep"], [3, "amber"], [4, "deep"]]));
+  let rule = (y) => {
+    let from = left + at.tabs, d = [`M${at13(from)} ${at13(y)}H${at13(right)}`];
+    for (let x = from + 24, i = 1; x < right - 4; x += 24, i++) d.push(`M${at13(x)} ${at13(y - (i % 4 ? 2 : 4))}V${at13(y + (i % 4 ? 2 : 4))}`);
+    for (let x of [from, (from + right) / 2, right]) d.push(`M${at13(x - 5)} ${at13(y)}H${at13(x + 5)}M${at13(x)} ${at13(y - 5)}V${at13(y + 5)}`);
+    return `<path class="rule" d="${d.join("")}"/>`;
+  };
+  return lanes2.y - topRow >= 20 && parts.push(rule(lanes2.y - 6)), low + 6 < foot - h - 6 && parts.push(rule(low + 6)), { grid: `<path class="grid" d="${grid.join("")}"/>`, tube: edge, rest: parts.join("") };
+}
+var tube = (box2, at) => {
+  let drawn = draw3(box2, at), svg2 = (cls, inside) => `<svg xmlns="http://www.w3.org/2000/svg" class="${cls}" viewBox="0 0 ${box2.width} ${box2.height}" width="${box2.width}" height="${box2.height}">${inside}</svg>`;
+  return {
+    svg: svg2("grid", drawn.grid) + svg2("edge", drawn.tube) + svg2("rest", drawn.rest),
+    css: "svg{position:absolute;inset:0;display:block}path{fill:none}svg.edge{filter:drop-shadow(0 0 var(--glow) var(--edge))}.grid{stroke:var(--edge);stroke-width:1;opacity:.35}.tube{fill:none;stroke:var(--edge);stroke-width:3}.amber{fill:var(--trim2)}.deep{fill:var(--trim)}.dim{fill:var(--edge)}.rule{stroke:var(--trim);stroke-width:1.5}"
+  };
+};
+
+// src/shared/frames/index.ts
+var FRAMES = { plain, console: consoleFrame, neon, tube };
+
+// src/shared/looks.json
+var looks_default = {
+  headstock: { frame: "plain", room: "none", tab: "box" },
+  console: { frame: "console", room: "thin", tab: "block" },
+  terminal: { frame: "tube", room: "thin", tab: "bracket" },
+  neon: { frame: "neon", room: "thin", tab: "pill" }
+};
+
+// src/shared/look-data.ts
+var FIELDS = {
+  /** The art around the game: none, or a look's frame part (frames/index.ts). */
+  frame: ["plain", "console", "neon", "tube"],
+  /** How much room the screen keeps around its parts for the frame. */
+  room: ["none", "thin"],
+  /** The string names' tabs: small boxes; tall blocks filling each string's row; tall pills, round at
+   * the right; or tall blocks between brackets (Matt's mocks: Console, Neon, Terminal). */
+  tab: ["box", "block", "pill", "bracket"]
+}, PLAIN = { frame: "plain", room: "none", tab: "box" };
+function checkLook(value) {
+  if (typeof value != "object" || value === null || Array.isArray(value)) return ["not a set of fields"];
+  let problems = [];
+  for (let key2 of Object.keys(value)) Object.hasOwn(FIELDS, key2) || problems.push(`unknown key ${key2}`);
+  for (let [key2, values] of Object.entries(FIELDS)) {
+    if (!Object.hasOwn(value, key2)) {
+      problems.push(`no ${key2}`);
+      continue;
+    }
+    let v = value[key2];
+    (typeof v != "string" || !values.includes(v)) && problems.push(`${key2} is not one of ${values.join(", ")}`);
+  }
+  return problems;
+}
+var LOOK_DATA = looks_default;
+function lookData(name2) {
+  let data = Object.hasOwn(LOOK_DATA, name2) ? LOOK_DATA[name2] : void 0;
+  return data !== void 0 && checkLook(data).length === 0 ? data : PLAIN;
+}
+var dressFor = (look2) => ({ art: FRAMES[look2.frame], room: look2.room, tab: look2.tab });
 
 // src/shared/broken-view.ts
 var BROKEN = "Broken (for testing)";
@@ -937,6 +1066,8 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   rest = RESULT_SECONDS;
   leeway = [];
   showTiming = !1;
+  /** Facts about the open song that only the page knows (the tuning chosen, the best kept). */
+  about = { tuning: null, best: null };
   /** The game's own clock stops while paused. */
   pausedAt = null;
   pausedFor = 0;
@@ -980,6 +1111,10 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   }
   setShowTiming(show) {
     this.showTiming = show, this.send();
+  }
+  /** The page tells the game the tuning chosen and this song's best, for the facts line. */
+  setFacts(facts) {
+    this.about = { ...facts }, this.send();
   }
   setStrictness(level) {
     this.strictness = level, this.screen === "playing" && this.matcher && this.hint(), this.send();
@@ -1037,12 +1172,12 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
           this.take(position < this.startsAt ? facts.filter((f) => f.kind !== "wrong") : facts), heard.pitches.length && this.run.accepted();
         }
       else {
-        let due2 = this.matcher.next(), facts = this.matcher.waiting(heard);
+        let due3 = this.matcher.next(), facts = this.matcher.waiting(heard);
         this.take(facts);
         let right = facts.some((f) => f.kind !== "wrong");
         this.heard = right ? null : heard.pitches, this.refusedChord = !!heard.refused, this.tries = right ? 0 : this.tries + 1;
         let next2 = this.matcher.next();
-        next2 !== due2 && (due2 !== null && position < due2 && this.conductor.jumpTo(due2, at), this.conductor.holdFor(next2 ?? this.song.length, this.clock()));
+        next2 !== due3 && (due3 !== null && position < due3 && this.conductor.jumpTo(due3, at), this.conductor.holdFor(next2 ?? this.song.length, this.clock()));
       }
       this.hint(), this.send();
     }
@@ -1111,11 +1246,11 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
     }
   }
   hint() {
-    let due2 = this.matcher.due.map((n2) => n2.pitch);
-    if (!this.hearsChords) return this.parts.ears.expect(due2);
-    this.run.chord(due2);
+    let due3 = this.matcher.due.map((n2) => n2.pitch);
+    if (!this.hearsChords) return this.parts.ears.expect(due3);
+    this.run.chord(due3);
     let before = this.round.mode === "waits" ? [] : this.matcher.before.map((n2) => n2.pitch);
-    due2.length < 2 && before.length < 2 ? this.parts.ears.expect(due2) : this.parts.ears.expect(due2, { before, rules: this.rules });
+    due3.length < 2 && before.length < 2 ? this.parts.ears.expect(due3) : this.parts.ears.expect(due3, { before, rules: this.rules });
   }
   /** These ears check strums, and the song has some. Otherwise single notes are heard exactly as before. */
   get hearsChords() {
@@ -1164,6 +1299,8 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
       rest: this.rest,
       leeway: this.leeway,
       showTiming: this.showTiming,
+      tuning: this.about.tuning,
+      best: this.about.best,
       paused: this.pausedAt !== null,
       listening: this.listening,
       problem: this.problem
@@ -1413,6 +1550,66 @@ var simpleScorer = {
 // src/practice/show-timing.ts
 var showTimingFrom = (saved) => saved !== "off";
 
+// src/shared/sealed-art.ts
+var BOTTOM = "position:fixed;inset:0;z-index:-1;pointer-events:none;", SealedArt = class {
+  host;
+  backing;
+  drawing;
+  drawn = "";
+  /** Puts the layer and its backing at the end of `place`; whatever is added after them is drawn over both. */
+  constructor(place) {
+    let host = this.host = document.createElement("div"), backing = this.backing = document.createElement("div");
+    for (let e of [host, backing])
+      e.inert = !0, e.setAttribute("aria-hidden", "true");
+    host.style.cssText = `${BOTTOM}contain:strict;overflow:hidden`, backing.style.cssText = `${BOTTOM}background:var(--texture,none),var(--back);clip-path:inset(50%)`;
+    let outer = host.attachShadow({ mode: "closed" }), inner = document.createElement("div");
+    inner.style.cssText = "position:absolute;inset:0;overflow:hidden;contain:strict", outer.append(inner), this.drawing = inner.attachShadow({ mode: "closed" }), place.append(host, backing);
+  }
+  /** The box art is drawn in: the window. */
+  box() {
+    return { width: this.host.clientWidth, height: this.host.clientHeight };
+  }
+  /** Draws `part` around the screen's parts, and the backing over the art behind each of `covered`.
+   * Drawn again only when something changed. A part that fails draws nothing; the screen goes on. */
+  draw(part, at, covered) {
+    if (!CSS.supports("clip-path", "path('M0 0H1V1Z')")) {
+      this.clear();
+      return;
+    }
+    let box2 = this.box(), whole2 = covered.map((r) => {
+      let x = Math.floor(r.x), y = Math.floor(r.y);
+      return `M${x} ${y}H${Math.ceil(r.x + r.width)}V${Math.ceil(r.y + r.height)}H${x}Z`;
+    }).join(""), key2 = JSON.stringify([box2, at, whole2]);
+    if (key2 === this.drawn && this.part === part) return;
+    this.drawn = key2, this.part = part, this.backing.style.clipPath = whole2 ? `path('${whole2}')` : "inset(50%)";
+    let art = { svg: "", css: "" };
+    try {
+      art = part(box2, at);
+    } catch {
+    }
+    this.fill(art.svg, art.css);
+  }
+  part = null;
+  /** No art, and no backing. */
+  clear() {
+    this.drawn = "", this.part = null, this.backing.style.clipPath = "inset(50%)", this.fill("", "");
+  }
+  /** Parsed where nothing runs, and stripped of scripts and handlers, then drawn. */
+  fill(svg2, css) {
+    let parsed = document.createElement("template");
+    parsed.innerHTML = svg2;
+    for (let e of parsed.content.querySelectorAll("*")) {
+      if (e.localName === "script") {
+        e.remove();
+        continue;
+      }
+      for (let a of [...e.attributes]) /^on/i.test(a.name) && e.removeAttribute(a.name);
+    }
+    let style = document.createElement("style");
+    style.textContent = css, this.drawing.replaceChildren(style, parsed.content);
+  }
+};
+
 // src/practice/views/timing-bands.ts
 function band(line2, perSecond, early, late) {
   return { x: line2 - late * perSecond, width: (early + late) * perSecond };
@@ -1449,7 +1646,7 @@ function spacing(lengths, width, gap, line2, speed2) {
 }
 var WORD_ROWS = 26;
 function lanes(room, strings) {
-  let plain = room / (strings + 0.5), fitted = plain * 0.4 >= WORD_ROWS ? plain : (room - WORD_ROWS) / (strings + 0.1), gap = Math.max(26, Math.min(66, fitted));
+  let plain2 = room / (strings + 0.5), fitted = plain2 * 0.4 >= WORD_ROWS ? plain2 : (room - WORD_ROWS) / (strings + 0.1), gap = Math.max(26, Math.min(66, fitted));
   return { gap, top: Math.max(0, WORD_ROWS - gap * 0.4) };
 }
 
@@ -1457,52 +1654,6 @@ function lanes(room, strings) {
 function wordsShownOn(notes) {
   return notes.map((n2, i) => !notes.some((m, j) => j !== i && m.start === n2.start && (m.string < n2.string || m.string === n2.string && j < i)));
 }
-
-// src/practice/views/menus.ts
-function make(tag, css = "", ...children) {
-  let e = document.createElement(tag);
-  return css && (e.className = css), e.append(...children.filter((c) => c !== null && c !== !1)), e;
-}
-function button(text2, act, css = "") {
-  let b = make("button", css, text2);
-  return b.onclick = act, b;
-}
-function menu(s) {
-  return s.screen === "songs" ? make("section", "menu") : null;
-}
-
-// src/practice/views/tab.css
-var tab_default = `/* Colours, type and glow come from shared/themes.ts, so nothing here belongs to one look. */
-.screen{width:100%;margin:auto;text-transform:var(--letters)}
-.screen h1{font-size:24px;line-height:1.15;margin:0;overflow-wrap:anywhere}.screen p{margin:.4em 0}
-.screen button{font:600 17px var(--font);text-transform:inherit;min-height:48px;padding:0 22px;border-radius:var(--pressRound);border:2px solid var(--faint);background:none;color:var(--ink)}
-.screen button.main{background:var(--accent);border-color:var(--accent);color:var(--noteInk);box-shadow:0 0 var(--glow) var(--accent)}
-.screen button:focus-visible,.screen input:focus-visible{outline:3px solid var(--good);outline-offset:2px}.screen button:disabled{opacity:.5}
-.screen .buttons{display:flex;flex-wrap:wrap;gap:10px}
-.screen .menu{max-width:900px;margin:auto;padding-bottom:56px}@media(orientation:landscape){.screen .menu{padding:0 52px 0 0}}.screen .menu h1,.screen .play header{padding-bottom:8px;background:var(--strip) 0 100%/100% 5px no-repeat}/* Fills the screen, so the notes are as big as they can be. */
-
-.screen .play{display:grid;grid-template:auto minmax(0,1fr) auto/minmax(0,1fr);gap:10px;height:calc(100dvh - 24px)}
-.screen .play header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 20px}.screen .speed{color:var(--note);font-weight:600}
-.screen .play .buttons{padding-right:52px}
-@media(orientation:landscape){.screen .play:has(.board){grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;gap:8px 16px}.screen .play:has(.board) .board{grid-area:2/1/3/3}.screen .play:has(.board) .buttons{grid-area:1/2}.screen .play:has(.board) header{align-items:center;flex-wrap:nowrap}.screen .play:has(.board) h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.screen .speed{white-space:nowrap}}
-.screen .board{position:relative;display:grid;align-content:center;overflow:hidden}.screen .board svg{display:block;width:100%;font-family:var(--font)}
-.screen .string{stroke:var(--faint)}.screen .bar{stroke:var(--faint);stroke-width:2;opacity:.55}.screen .line{stroke:var(--play);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 var(--glow) var(--play))}.screen .name{fill:var(--tabInk)}
-.screen .tab.s1{fill:var(--string1)}.screen .tab.s2{fill:var(--string2)}.screen .tab.s3{fill:var(--string3)}.screen .tab.s4{fill:var(--string4)}.screen .tab.s5{fill:var(--string5)}.screen .tab.s6{fill:var(--string6)}
-.screen .note rect{fill:var(--note)}.screen .fret{font-weight:700;fill:var(--noteInk)}.screen .mark{font-weight:650;fill:var(--ink);stroke:var(--back);stroke-width:5;stroke-linejoin:round;paint-order:stroke}
-.screen .note.right rect{fill:var(--good);filter:drop-shadow(0 0 var(--glow) var(--good))}.screen .note.right .mark{fill:var(--good)}/* Green says it, and the word would run into the next note. */.screen .note.right[data-narrow] .mark{display:none}.screen .note.early rect,.screen .note.late rect{fill:var(--ink)}
-.screen .note.missed rect,.screen .note.notJudged rect{fill:var(--panel);stroke:var(--soft);stroke-dasharray:4 4}.screen .note.missed .fret,.screen .note.notJudged .fret{fill:var(--soft)}
-.screen .note.wrongChord rect{fill:var(--sharp)}.screen .note.wrongChord .mark{fill:var(--sharp)}
-/* Show timing: the due note's leeway, Right stronger than Early and Late, each in its own colour and
-   with its word. Each band is a unit-wide rectangle placed and stretched by tab-view.ts, so it slides from
-   one note's window to the next; its edges keep their width. */
-.screen .timing rect,.screen .timing text{transform-box:view-box;transform-origin:0 0;transition:transform .15s}.screen .timing rect{stroke-width:2;vector-effect:non-scaling-stroke;fill-opacity:.18}.screen .timing text{font-weight:600}
-.screen .timing .right{fill:var(--bandRight);stroke:var(--bandRight)}.screen .timing rect.right{fill-opacity:.25}.screen .timing .early{fill:var(--bandEarly);stroke:var(--bandEarly)}.screen .timing .late{fill:var(--bandLate);stroke:var(--bandLate)}
-.screen .timing.still rect,.screen .timing.still text{transition:none}@media(prefers-reduced-motion:reduce){.screen .timing rect,.screen .timing text{transition:none}}
-.screen .ghost rect{fill:none;stroke:var(--ink);stroke-width:2.5;stroke-dasharray:6 4}.screen .ghost-number rect{fill:var(--back)}.screen .ghost-number text{font-weight:700;fill:var(--ink)}
-.screen .help{position:absolute;right:0;bottom:0;display:flex;gap:10px;align-items:center}.screen .help button{background:var(--back)}.screen .help button[hidden]{display:none}.screen .heard{margin:0!important;padding:4px 14px;border-radius:var(--round);background:var(--panel);color:var(--ink);font-size:19px;font-weight:600}.screen .heard:empty{display:none}
-.screen .count{position:absolute;inset:0 auto 0 0;display:grid;place-items:center;font-weight:750;pointer-events:none;text-shadow:0 0 calc(var(--glow) * 3) var(--back),0 0 var(--glow) var(--back)}
-.screen .message{position:absolute;inset:0;margin:auto;width:min(88%,440px);height:fit-content;padding:14px 22px;border-radius:calc(var(--round) + 4px);background:var(--ink);color:var(--back);text-align:center;font-size:20px;font-weight:600}.screen .message[hidden]{display:none}.screen .message strong{display:block;font-size:52px;line-height:1}
-`;
 
 // src/practice/views/words.ts
 var MARK = {
@@ -1514,12 +1665,12 @@ var MARK = {
   // Approved by Matt (2026-12-17).
   wrongChord: "Wrong chord"
 }, speed = (r) => r.mode === "waits" ? "Waits for you" : r.speed === 1 ? "Full speed" : `${Math.round(r.speed * 100)}% speed`, NOTES = ["C", "C\u266F", "D", "D\u266F", "E", "F", "F\u266F", "G", "G\u266F", "A", "A\u266F", "B"], name = (pitch) => NOTES[pitch % 12];
-function heardText(pitches, due2, refusedChord = !1) {
+function heardText(pitches, due3, refusedChord = !1) {
   if (!pitches) return "";
   if (refusedChord) return "Again";
   let heard = pitches.map(Math.round);
   if (!heard.length) return "Not sure which note that was";
-  let same = heard.length === 1 && due2.find((d) => d % 12 === heard[0] % 12);
+  let same = heard.length === 1 && due3.find((d) => d % 12 === heard[0] % 12);
   return `Heard ${heard.map(name).join(" and ")}${same ? heard[0] < same ? ", but lower" : heard[0] > same ? ", but higher" : "" : ""}`;
 }
 function nextRound(now2, next2) {
@@ -1548,12 +1699,126 @@ function problemText(p, starting = !1) {
   }
 }
 
+// src/practice/views/game-words.ts
+function due(s) {
+  let song = s.song, next2 = s.marks.findIndex((m) => !m);
+  return next2 < 0 || s.screen !== "playing" ? [] : song.notes.filter((n2, i) => n2.start === song.notes[next2].start && !s.marks[i]);
+}
+function gameWords(s) {
+  let song = s.song, counting = !!s.result && s.screen === "playing" && s.round.mode === "keepsTime" && !s.problem && !s.paused, chip = counting ? `${s.result.score}% \xB7 ${nextRound(s.result.of, s.result.next)}` : `Round ${Math.max(1, s.roundNumber)} \xB7 ${speed(s.round)}`, message = s.problem ? [problemText(s.problem, s.listening === "starting")] : s.paused ? [pausedText(s.listening === "starting")] : s.result && !counting ? [`${s.result.score}%`, nextRound(s.result.of, s.result.next)] : [], right = s.marks.filter((m) => m?.why === "right").length, best2 = s.best && `Best ${s.best.score}% at ${s.best.speed === 1 ? "full speed" : `${Math.round(s.best.speed * 100)}% speed`}`, facts = [s.tuning ? `${song.instrument} \xB7 ${s.tuning}` : song.instrument, `${right} of ${song.notes.length} right`, best2].filter((f) => !!f), heard = s.screen === "playing" && !s.paused && !s.problem ? heardText(s.heard, due(s).map((n2) => n2.pitch), s.refusedChord) : "", count3 = s.round.mode === "keepsTime" && s.position < s.startsAt && s.screen === "playing" && !s.problem ? String(Math.ceil(s.startsAt - s.position)) : "";
+  return { title: song.title, chip, facts, heard, count: count3, message };
+}
+
+// src/practice/views/menus.ts
+function make(tag, css = "", ...children) {
+  let e = document.createElement(tag);
+  return css && (e.className = css), e.append(...children.filter((c) => c !== null && c !== !1)), e;
+}
+function button(text2, act, css = "") {
+  let b = make("button", css, text2);
+  return b.onclick = act, b;
+}
+function menu(s) {
+  return s.screen === "songs" ? make("section", "menu") : null;
+}
+
+// src/practice/views/tab.css
+var tab_default = `/* Colours, type and glow come from shared/themes.ts, so nothing here belongs to one look. */
+.screen{width:100%;margin:auto;text-transform:var(--letters)}
+.screen h1{font-size:24px;line-height:1.15;margin:0;overflow-wrap:anywhere}.screen p{margin:.4em 0}
+.screen button{font:600 17px var(--font);text-transform:inherit;min-height:48px;padding:0 22px;border-radius:var(--pressRound);border:2px solid var(--faint);background:none;color:var(--ink)}
+.screen button.main{background:var(--accent);border-color:var(--accent);color:var(--noteInk);box-shadow:0 0 var(--glow) var(--accent)}
+.screen button:focus-visible,.screen input:focus-visible{outline:3px solid var(--good);outline-offset:2px}.screen button:disabled{opacity:.5}
+.screen .buttons{display:flex;flex-wrap:wrap;gap:10px}
+.screen .menu{max-width:900px;margin:auto;padding-bottom:56px}@media(orientation:landscape){.screen .menu{padding:0 52px 0 0}}.screen .menu h1,.screen .play header{padding-bottom:8px;background:var(--strip) 0 100%/100% 5px no-repeat}/* Fills the screen, so the notes are as big as they can be. */
+
+.screen .play{display:grid;grid-template:auto auto minmax(0,1fr) auto/minmax(0,1fr);gap:10px;height:calc(100dvh - 24px)}
+/* The round chip, and the facts line (instrument, notes right, best): the facts that don't fit left off (tab-view.ts).
+   Always the same height (two lines: see below), so leaving facts off changes no size the view watches. */
+.screen .speed{padding:1px 10px;border:2px solid var(--note);border-radius:var(--pressRound)}
+.screen .play .facts{display:flex;gap:0 18px;margin:-4px 0 0;overflow:hidden;white-space:nowrap;color:var(--soft);font-size:15px;line-height:1.4;height:1.4em}.screen .facts [hidden]{display:none}
+.screen .play header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:0 20px}.screen .speed{color:var(--note);font-weight:600}
+.screen .play .buttons{padding-right:52px}
+/* With the board, Settings is one of the buttons and the gear is hidden (practice.html), so no room is kept for it. */
+.screen .play:has(.board) .buttons{padding-right:0}
+/* On its side the facts sit in the top row, between the chip and the buttons: a line of their own would
+   take the strings below the plan's floor. */
+@media(orientation:landscape){.screen .play:has(.board){grid-template:auto minmax(0,1fr)/minmax(0,max-content) minmax(0,1fr) auto;gap:8px 16px}.screen .play:has(.board) .facts{margin:0}.screen .play:has(.board)>:not(.board){align-self:center}.screen .play:has(.board) .buttons button{padding:0 14px}.screen .play:has(.board) .board{grid-area:2/1/3/4}.screen .play:has(.board) .buttons{grid-area:1/3}/* The title over a smaller chip, both inside the buttons' height, so the title is never cut short by the chip. */
+.screen .play:has(.board) header{flex-direction:column;align-items:flex-start;flex-wrap:nowrap;gap:2px;padding-bottom:4px}.screen .play:has(.board) h1{font-size:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}.screen .speed{white-space:nowrap}.screen .play:has(.board) .speed{margin:0;font-size:14px;line-height:1.25;padding:0 8px}}
+.screen .board{position:relative;display:grid;align-content:center;overflow:hidden}.screen .board svg{display:block;width:100%;font-family:var(--font)}
+.screen .bracket{stroke:var(--tabInk)}.screen .string{stroke:var(--faint)}.screen .bar{stroke:var(--faint);stroke-width:2;opacity:.55}.screen .line{stroke:var(--play);stroke-width:5;stroke-linecap:round;filter:url(#playGlow)}.screen .name{fill:var(--tabInk)}
+.screen .tab.s1{fill:var(--string1)}.screen .tab.s2{fill:var(--string2)}.screen .tab.s3{fill:var(--string3)}.screen .tab.s4{fill:var(--string4)}.screen .tab.s5{fill:var(--string5)}.screen .tab.s6{fill:var(--string6)}
+.screen .note rect{fill:var(--note)}.screen .fret{font-weight:700;fill:var(--noteInk)}.screen .mark{font-weight:650;fill:var(--ink);stroke:var(--back);stroke-width:5;stroke-linejoin:round;paint-order:stroke}
+.screen .note.right rect{fill:var(--good);filter:url(#goodGlow)}.screen .note.early rect,.screen .note.late rect{fill:var(--ink)}
+.screen .note.missed rect,.screen .note.notJudged rect{fill:var(--panel);stroke:var(--soft);stroke-dasharray:4 4}.screen .note.missed .fret,.screen .note.notJudged .fret{fill:var(--soft)}
+.screen .note.wrongChord rect{fill:var(--sharp)}
+/* Show timing: the due note's leeway, Right stronger than Early and Late, each in its own colour and
+   with its word. Each band is a unit-wide rectangle placed and stretched by tab-view.ts, so it slides from
+   one note's window to the next; its edges keep their width. */
+.screen .timing rect,.screen .timing text{transform-box:view-box;transform-origin:0 0;transition:transform .15s}.screen .timing rect{stroke-width:2;vector-effect:non-scaling-stroke;fill-opacity:.18}.screen .timing text{font-weight:600}
+.screen .timing .right{fill:var(--bandRight);stroke:var(--bandRight)}.screen .timing rect.right{fill-opacity:.25}.screen .timing .early{fill:var(--bandEarly);stroke:var(--bandEarly)}.screen .timing .late{fill:var(--bandLate);stroke:var(--bandLate)}
+.screen .timing.still rect,.screen .timing.still text{transition:none}@media(prefers-reduced-motion:reduce){.screen .timing rect,.screen .timing text{transition:none}}
+.screen .ghost rect{fill:none;stroke:var(--ink);stroke-width:2.5;stroke-dasharray:6 4}.screen .ghost-number rect{fill:var(--back)}.screen .ghost-number text{font-weight:700;fill:var(--ink)}
+.screen .help{position:absolute;right:0;bottom:0;display:flex;gap:10px;align-items:center}.screen .help button{background:var(--back)}.screen .help button[hidden]{display:none}.screen .heard{margin:0!important;padding:4px 14px;border-radius:var(--round);background:var(--panel);color:var(--ink);font-size:19px;font-weight:600}.screen .heard:empty{display:none}
+.screen .count{position:absolute;display:grid;place-items:center;font-weight:750;pointer-events:none;text-shadow:0 0 calc(var(--glow) * 3) var(--back),0 0 var(--glow) var(--back)}
+/* The message keeps clear of the string names' tabs (30 px), the frame's left column. */
+.screen .message{position:absolute;inset:0 0 0 34px;margin:auto;width:min(calc(100% - 44px),440px);height:fit-content;padding:14px 22px;border-radius:calc(var(--round) + 4px);background:var(--ink);color:var(--back);text-align:center;font-size:20px;font-weight:600}.screen .message[hidden]{display:none}.screen .message strong{display:block;font-size:52px;line-height:1}
+
+/* Glows are SVG filters (tab-view.ts), which Safari draws on a shape inside an SVG; a CSS drop-shadow there it doesn't. Their colour is the look's. */
+.screen .playGlow{flood-color:var(--play)}.screen .goodGlow{flood-color:var(--good)}
+/* Room for a look's frame (look data, room: thin): upright, a wider gap between the parts and a little more
+   at the left; on its side, nothing, so the strings keep their height. The frame is drawn in it, under the screen.
+   The string names' tabs (26 px wide) are the frame's left column, as in Matt's mocks: upright, the parts
+   beside it (the title, the facts, the buttons) stand right of that column, and the board keeps its place
+   and size. On its side the title keeps its room (a built-in title is never cut short), so there the
+   column starts under the top row. */
+@media(orientation:portrait){.screen[data-room=thin] .play{gap:18px;padding-left:10px}.screen[data-room=thin] .play>:not(.board){margin-left:34px}}
+/* The frame goes round the header, so the heading's colour strip is not drawn under it. */
+.screen[data-room=thin] .play header{background:none}
+/* As each look's mock draws the game (theme data: buttons, chip, title). Buttons other than the main one
+   take the look's fills in order, its edge, writing, glow and corners; Settings, with its gear, goes right. */
+.screen .play .buttons button{font-size:16px;padding:0 16px;display:inline-flex;align-items:center;gap:7px}
+.screen .play .buttons button:not(.main){border-color:var(--buttonEdge);color:var(--buttonInk);border-radius:var(--buttonRound);box-shadow:0 0 var(--glow) var(--buttonGlow),inset 0 0 var(--glow) color-mix(in srgb,var(--buttonGlow) 40%,transparent)}
+.screen .play .buttons button:not(.main):nth-child(1){background:var(--button1)}.screen .play .buttons button:not(.main):nth-child(2){background:var(--button2)}.screen .play .buttons button:not(.main):nth-child(3){background:var(--button3)}
+.screen .play .buttons .settings{margin-left:auto}.screen .play .buttons .gear{flex:none}
+.screen .play .speed{background:var(--chipFill);color:var(--chipInk);border-color:var(--chipEdge)}
+.screen .play h1{color:var(--title);text-shadow:0 0 var(--glow) var(--titleGlow)}
+/* Upright, the chip goes under the title, as in the mock, however wide the screen. */
+@media(orientation:portrait){.screen .play header{flex-direction:column;align-items:flex-start;gap:6px}}
+/* The facts in the plain font, joined by dots (each after the first starts with one: tab-view.ts fitFacts()).
+   They wrap between facts, never inside one, onto a second line (as Console's upright mock), which is
+   always kept, so wrapping or leaving facts off changes no size the view watches. */
+.screen .play .facts{gap:0 .28em;font-family:var(--smallFont);font-size:14px;flex-wrap:wrap;height:2.8em;white-space:normal}
+.screen .play .facts span{white-space:nowrap}
+/* On its side, in the top row, a single line of facts sits in the middle of its two, level with the buttons. */
+@media(orientation:landscape){.screen .play .facts{align-content:center}}
+/* The bands' words plain, with no outline: they sit on the background, above the bands. */
+.screen .timing text[class]{stroke:none}
+/* On a narrow phone, a moment's three buttons (Carry on, Songs, Settings) still keep to one row in every look. */
+@media(max-width:420px){.screen .play .buttons{gap:6px}.screen .play .buttons button{padding:0 10px;font-size:15px;gap:5px}}
+/* Each string's word (tab-view.ts placeWords()): over the notes, on a patch of the background, so a bar under it never makes it hard to read. */
+.screen .word .patch{fill:var(--back)}.screen .word{pointer-events:none}.screen .word.right .mark{fill:var(--good)}.screen .word.wrongChord .mark{fill:var(--sharp)}
+/* The count's type, measured (tab-view.ts placeCount()): never seen. */
+.screen .measure{position:absolute;left:0;top:0;visibility:hidden;font-weight:750;line-height:normal;pointer-events:none}
+`;
+
 // src/practice/views/tab-view.ts
-var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, TAB = 30, WORDS = 11, svg = (tag, set = {}, text2 = "") => {
+var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, TAB = 30, WORDS = 11, READ_FOR = 0.8, HOLD_FOR = READ_FOR + 0.2, GLANCE = 0.3, MARK_LEAST = 14, CLEAR = 5, PAD = 3, LINE_LEAST = TAB + 2 + 2 * PAD + 51 + CLEAR, svg = (tag, set = {}) => {
   let e = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (let k in set) e.setAttribute(k, String(set[k]));
-  return e.textContent = text2, e;
-}, TabView = class {
+  return e;
+}, gear = () => {
+  let g = svg("svg", { width: 16, height: 16, viewBox: "0 0 24 24", fill: "none", stroke: "currentColor", "stroke-width": 2.4, "aria-hidden": "true", class: "gear" });
+  for (let part of [
+    svg("circle", { cx: 12, cy: 12, r: 3.2 }),
+    svg("circle", { cx: 12, cy: 12, r: 7 }),
+    svg("path", { "stroke-width": 3.4, d: "M12 1.5V5M12 19v3.5M1.5 12H5M19 12h3.5M4.6 4.6L7 7M17 17l2.4 2.4M4.6 19.4L7 17M17 7l2.4-2.4" })
+  ]) add(g, part);
+  return g;
+}, box = (tag, css = "", ...children) => {
+  let e = document.createElement(tag);
+  return css && (e.className = css), e.append(...children), e;
+}, put = (parent, ...nodes) => parent.replaceChildren(...nodes), add = (parent, ...nodes) => parent.append(...nodes), addFirst = (parent, ...nodes) => parent.prepend(...nodes), TabView = class {
   place;
   actions;
   /** Between songs, the empty menu is drawn once. */
@@ -1567,6 +1832,8 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, TAB = 30, WORDS = 11, svg
   /** Between strings. Everything else is sized from it, so the notes fill whatever screen there is. */
   gap = 38;
   said = "";
+  /** What move() last showed in the board over the strings (a heard note, Skip, the count). */
+  shown = "";
   /** The speed the spacing is for. */
   speed = 1;
   beat = 60;
@@ -1574,14 +1841,36 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, TAB = 30, WORDS = 11, svg
   band = { top: 0, height: 0 };
   /** The notes whose mark is put in words: each single note, and one note of each chord (chord-marks.ts). */
   worded = [];
-  /** Words moved along their note to stay in view at the left edge, and their measured widths. */
-  held = /* @__PURE__ */ new Map();
-  constructor(place, actions) {
-    this.place = place, this.actions = actions;
-    let style = make("style", "", tab_default);
-    place.append(style, make("div", "screen")), new ResizeObserver(() => {
-      this.song && this.last && (this.layOut(), this.move(this.last));
-    }).observe(place.lastElementChild);
+  /** Each string's notes, in order. */
+  onString = /* @__PURE__ */ new Map();
+  /** Each string's word: whose (a note) and when it was given (seconds, the page's clock: not the song's,
+   * as the song jumps ahead for a player who is early). One to a string: the newest replaces it. */
+  rows = /* @__PURE__ */ new Map();
+  /** Each string's newer marks waiting, in order, each for the word before it to have had GLANCE. */
+  pending = /* @__PURE__ */ new Map();
+  /** The marks' words' size, fitted so each fits between the tabs and the line (layOut()). */
+  wordSize = 18;
+  /** Each word's writing's width, by size and writing. */
+  wides = /* @__PURE__ */ new Map();
+  /** Where each string's word is (left and right, in the board), while it shows: numbers keep from under it. */
+  wordAt = /* @__PURE__ */ new Map();
+  /** Lays out again when the screen or the facts line changes size. */
+  resized;
+  /** The look's art, drawn under the screen in a sealed layer (shared/sealed-art.ts), and what draws it. */
+  art;
+  dress;
+  /** Draws the art again when any part of the screen changes size. */
+  framing = new ResizeObserver(() => this.frame());
+  constructor(place, actions, dress2 = { art: () => ({ svg: "", css: "" }), room: "none" }) {
+    this.place = place, this.actions = actions, this.dress = dress2;
+    let style = box("style");
+    this.say(style, tab_default), add(place, style), this.art = new SealedArt(place), add(place, box("div", "screen")), this.screen.dataset.room = dress2.room, this.resized = new ResizeObserver(() => {
+      this.song && this.last && (this.layOut(), this.move(this.last), this.fitFacts(), this.clearMessage());
+    }), this.resized.observe(place.lastElementChild);
+  }
+  /** The one place the game screen's words are written. */
+  say(e, text2) {
+    e.textContent !== text2 && (e.textContent = text2);
   }
   get screen() {
     return this.place.querySelector(".screen");
@@ -1590,24 +1879,95 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, TAB = 30, WORDS = 11, svg
     this.last = s;
     let between = menu(s);
     if (between) {
-      this.between || this.screen.replaceChildren(between), this.between = !0, this.song = null;
+      this.between || (put(this.screen, between), this.framing.disconnect(), this.art.clear()), this.between = !0, this.song = null;
       return;
     }
     if (this.between = !1, !s.song) return;
     let pace = s.round.mode === "waits" ? WAITING : Math.min(1, s.round.speed), moved = pace !== this.speed;
     this.speed = pace, s.song !== this.song ? (this.song = s.song, this.build(s.song)) : moved && (this.width = 0, this.layOut()), s.marks.forEach((m, i) => {
-      let b = this.parts.blocks[i], look2 = `note ${m ? m.why : ""}`, label = b.lastElementChild;
-      b.getAttribute("class") !== look2 && (b.setAttribute("class", look2), label.textContent = m && this.worded[i] ? MARK[m.why] : "");
-    }), this.move(s), this.words(s);
+      let b = this.parts.blocks[i], look2 = `note ${m ? m.why : ""}`;
+      b.getAttribute("class") !== look2 && (b.setAttribute("class", look2), this.give(i, m ? m.why : null));
+    });
+    let words = gameWords(s);
+    this.move(s, words), this.words(s, words), this.clearMessage();
+  }
+  /** What the message (Paused, the score) would half cover, see-through while it shows: a number or word
+   * cut by its edge reads as something else. */
+  underMessage = /* @__PURE__ */ new Set();
+  clearMessage() {
+    let { message, lanes: lanes2, ghost, number } = this.parts, now2 = /* @__PURE__ */ new Set();
+    if (!message.hidden) {
+      let m = message.getBoundingClientRect(), under = (e) => {
+        let r = e.getBoundingClientRect();
+        return r.width > 0 && r.left < m.right && r.right > m.left && r.top < m.bottom && r.bottom > m.top;
+      };
+      for (let e of lanes2.querySelectorAll(".note .fret, .word, .timing text")) under(e) && now2.add(e);
+      [...ghost.children].forEach((box2, i) => {
+        let trio = [box2, number.children[2 * i], number.children[2 * i + 1]].filter(Boolean);
+        if (trio.some(under)) for (let e of trio) now2.add(e);
+      });
+    }
+    for (let e of this.underMessage) now2.has(e) || e.style.removeProperty("opacity");
+    for (let e of now2) e.style.opacity = "0";
+    this.underMessage = now2;
   }
   build(song) {
-    let board = make("div", "board"), lanes2 = svg("svg", { role: "img", "aria-label": "Notes moving along the strings" }), moving = svg("g"), ghost = svg("g", { class: "ghost" }), number = svg("g", { class: "ghost-number" }), timing = svg("g", { class: "timing" }), blocks = song.notes.map((n2) => {
-      let g = svg("g", { class: "note" });
-      return g.append(svg("rect", { rx: 7 }), svg("text", { class: "fret", "text-anchor": "middle" }, String(n2.fret)), svg("text", { class: "mark" })), g;
+    let board = box("div", "board"), lanes2 = svg("svg", { role: "img", "aria-label": "Notes moving along the strings" }), moving = svg("g"), ghost = svg("g", { class: "ghost" }), number = svg("g", { class: "ghost-number" }), timing = svg("g", { class: "timing" }), blocks = song.notes.map((n2) => {
+      let g = svg("g", { class: "note" }), fret = svg("text", { class: "fret", "text-anchor": "middle" });
+      return this.say(fret, String(n2.fret)), add(g, svg("rect", { rx: 7 }), fret), g;
     });
-    moving.append(...blocks), this.worded = wordsShownOn(song.notes);
-    let title = make("h1", "", song.title), tempo = make("p", "speed"), heard = make("p", "heard"), skip = button("Skip this note", () => this.actions.skip()), count3 = make("div", "count"), message = make("div", "message"), controls = make("div", "buttons");
-    message.setAttribute("role", "status"), heard.setAttribute("role", "status"), board.append(lanes2, make("div", "help", heard, skip), count3, message), this.parts = { lanes: lanes2, moving, ghost, number, timing, blocks, title, speed: tempo, heard, skip, board, count: count3, message, controls }, this.screen.replaceChildren(make("section", "play", make("header", "", title, tempo), board, controls)), this.said = "", this.width = this.height = 0, this.layOut();
+    add(moving, ...blocks), this.worded = wordsShownOn(song.notes), this.onString.clear(), this.rows.clear(), this.pending.clear(), this.wordAt.clear(), this.covered.clear(), this.edged.clear(), song.notes.forEach((n2, i) => this.onString.set(n2.string, [...this.onString.get(n2.string) ?? [], i]));
+    let words = Array.from({ length: song.strings }, (_, k) => {
+      let w = svg("g", { class: "word", "data-string": k + 1, visibility: "hidden" }), text2 = svg("text", { class: "mark", "text-anchor": "end" });
+      return add(text2, svg("tspan"), svg("tspan")), add(w, svg("rect", { class: "patch", rx: 4 }), text2), w;
+    }), title = box("h1"), tempo = box("p", "speed"), facts = box("p", "facts"), heard = box("p", "heard"), skip = button("Skip this note", () => this.actions.skip()), count3 = box("div", "count"), measure = box("span", "measure"), message = box("div", "message"), controls = box("div", "buttons");
+    message.setAttribute("role", "status"), heard.setAttribute("role", "status"), add(board, lanes2, box("div", "help", heard, skip), count3, message, measure), this.say(measure, "0"), this.parts = { lanes: lanes2, moving, ghost, number, timing, blocks, words, probe: svg("text", { class: "mark", visibility: "hidden" }), title, speed: tempo, facts, heard, skip, board, count: count3, measure, message, controls }, put(this.screen, box("section", "play", box("header", "", title, tempo), facts, board, controls)), this.said = this.shown = "", this.made.clear(), this.width = this.height = 0, this.layOut(), this.resized.observe(facts);
+    let play = this.screen.firstElementChild;
+    this.framing.disconnect();
+    for (let e of [play, ...play.children]) this.framing.observe(e);
+  }
+  /** The art goes round the screen's parts, and a plain backing goes over it behind each of them. */
+  frame() {
+    let play = this.screen.querySelector(".play");
+    if (!play || !this.song) return;
+    let rect3 = (e) => {
+      let r = e.getBoundingClientRect();
+      return { x: r.x, y: r.y, width: r.width, height: r.height };
+    }, union = (a, b) => {
+      let x = Math.min(a.x, b.x), y = Math.min(a.y, b.y);
+      return { x, y, width: Math.max(a.x + a.width, b.x + b.width) - x, height: Math.max(a.y + a.height, b.y + b.height) - y };
+    }, { width, height } = this.art.box(), { title, board, controls, lanes: lanes2 } = this.parts, at = {
+      shape: height >= width ? "upright" : height < 600 ? "sideways" : "wide",
+      // The header and the facts line under it, as one: the frame goes round them both.
+      header: union(rect3(title.closest("header") ?? title), rect3(this.parts.facts)),
+      board: rect3(board),
+      footer: rect3(controls),
+      lanes: rect3(lanes2),
+      tabs: TAB
+    }, open = () => {
+      let l = rect3(lanes2), tabs = [...lanes2.querySelectorAll(".tab")].map(rect3), column = TAB - 4, top = Math.min(...tabs.map((t) => t.y)), bottom = Math.max(...tabs.map((t) => t.y + t.height)), shown2 = [...board.querySelectorAll(".help > *, .message")].filter((e) => e.checkVisibility()).map(rect3), count3 = this.parts.count;
+      if (count3.firstChild) {
+        let c = rect3(count3);
+        shown2.push({ x: c.x - 1, y: c.y - 1, width: c.width + 2, height: c.height + 2 });
+      }
+      return [{ x: l.x + column, y: l.y, width: l.width - column, height: l.height }, { x: l.x, y: top, width: column, height: bottom - top }, ...shown2];
+    }, covered = [...play.children].flatMap((e) => e === board && this.dress.room === "thin" ? open() : [rect3(e)]);
+    this.art.draw(this.dress.art, at, [...covered, ...this.dress.cover?.() ?? []]);
+  }
+  /** A string's tab, in the look's shape (look data, tab): a small box; or, as in Matt's mocks, tall
+   * (as tall as a note) in the frame's left column: a block, a pill round at the right, or a block
+   * between brackets in the tab's writing colour. */
+  tab(string, gap) {
+    let shape = this.dress.tab ?? "box", w = TAB - 4, h = shape === "box" ? Math.min(gap - 4, 30) : gap * 0.8, top = this.y(string) - h / 2, cls = `tab s${string}`;
+    if (shape === "box") return [svg("rect", { class: cls, x: 0, y: top, width: w, height: h, rx: 4 })];
+    if (shape === "pill") {
+      let r = Math.min(w, h / 2);
+      return [svg("path", { class: cls, d: `M0 ${top}H${w - r}A${r} ${r} 0 0 1 ${w - r} ${top + h}H0Z` })];
+    }
+    let block = svg("rect", { class: cls, x: 0, y: top, width: w, height: h, rx: 3 });
+    if (shape === "block") return [block];
+    let arm = 5, s = 2;
+    return [block, svg("path", { class: "bracket", d: `M${arm} ${top + s / 2}H${s / 2}V${top + h - s / 2}H${arm}M${w - arm} ${top + s / 2}H${w - s / 2}V${top + h - s / 2}H${w - arm}`, fill: "none", "stroke-width": s })];
   }
   /** Room added above the strings, so two rows of band words fit over them. */
   top = 0;
@@ -1618,69 +1978,228 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, TAB = 30, WORDS = 11, svg
     return spacing(this.song.notes.map((n2) => n2.length), this.width, this.gap, this.line, this.speed);
   }
   get line() {
-    return Math.max(76, this.width * 0.16);
+    return Math.max(LINE_LEAST, this.width * 0.16);
   }
   /** Everything that depends on the size of the screen. */
   layOut() {
     let song = this.song, { lanes: lanes2, moving, ghost, blocks, board } = this.parts, width = board.clientWidth, room = board.clientHeight;
     if (width === this.width && room === this.height) return;
     this.width = width, this.height = room, { gap: this.gap, top: this.top } = lanes(room, song.strings);
-    let gap = this.gap, { beat, spread } = this.spacing(), big = gap * 0.52, small = Math.max(12, Math.min(18, gap * 0.36));
+    let gap = this.gap, { beat, spread } = this.spacing(), big = gap * 0.52;
     this.beat = beat;
     let low = this.y(song.strings), height = low + gap * 0.55, top = this.y(1), names = NAMES[song.strings] ?? "";
     lanes2.setAttribute("viewBox", `0 0 ${width} ${height}`), lanes2.setAttribute("height", String(height));
     let still = Array.from({ length: song.strings }, (_, i) => [
       svg("path", { class: "string", d: `M${TAB} ${this.y(i + 1)}H${width}`, "stroke-width": 1.1 + i * 0.4 }),
       // Each string's name on its own tab, coloured by string (string 1 the thinnest).
-      svg("rect", { class: `tab s${i + 1}`, x: 0, y: this.y(i + 1) - Math.min(gap - 4, 30) / 2, width: TAB - 4, height: Math.min(gap - 4, 30), rx: 4 }),
-      svg("text", { class: "name", x: (TAB - 4) / 2, y: this.y(i + 1) + 6, "font-size": 16, "text-anchor": "middle" }, names[song.strings - 1 - i] ?? "")
+      ...this.tab(i + 1, gap),
+      this.named(svg("text", { class: "name", x: (TAB - 4) / 2, y: this.y(i + 1) + 6, "font-size": 16, "text-anchor": "middle" }), names[song.strings - 1 - i] ?? "")
     ]).flat(), clip = svg("clipPath", { id: "lanes" });
-    clip.append(svg("rect", { x: TAB, y: 0, width, height }));
+    add(clip, svg("rect", { x: TAB, y: 0, width, height }));
     let clipped = svg("g", { "clip-path": "url(#lanes)" });
-    clipped.append(moving), moving.querySelectorAll(".bar").forEach((b) => b.remove());
-    for (let b = song.pickup; b <= song.length; b += song.beatsPerBar) moving.prepend(svg("path", { class: "bar", d: `M${b * beat - 4 * spread - 5} ${top}V${low}` }));
+    add(clipped, moving), moving.querySelectorAll(".bar").forEach((b) => b.remove());
+    for (let b = song.pickup; b <= song.length; b += song.beatsPerBar) addFirst(moving, svg("path", { class: "bar", d: `M${b * beat - 4 * spread - 5} ${top}V${low}` }));
     blocks.forEach((g, i) => {
-      let n2 = song.notes[i], x = n2.start * beat, [rect, fret, mark] = g.children, y = this.y(n2.string), wide = Math.max(20, n2.length * beat - 8 * spread), set = (e, to) => {
+      let n2 = song.notes[i], x = n2.start * beat, [rect3, fret] = g.children, y = this.y(n2.string), wide = Math.max(20, n2.length * beat - 8 * spread), set = (e, to) => {
         for (let k in to) e.setAttribute(k, String(to[k]));
       };
-      g.toggleAttribute("data-narrow", wide < 60), set(rect, { x, y: y - gap * 0.4, width: wide, height: gap * 0.8 }), set(fret, { x: x + Math.min(wide / 2, gap * 0.42), y: y + big * 0.35, "font-size": big }), set(mark, { x: x + 2, y: y - gap * 0.46, "font-size": small });
-    }), this.held.clear(), this.band = { top: top - gap * 0.5, height: low - top + gap * 0.95 };
+      set(rect3, { x, y: y - gap * 0.4, width: wide, height: gap * 0.8 }), set(fret, { x: x + Math.min(wide / 2, gap * 0.42), y: y + big * 0.35, "font-size": big });
+    }), this.band = { top: top - gap * 0.5, height: low - top + gap * 0.95 };
     let timed = svg("g", { "clip-path": "url(#lanes)" });
-    timed.append(this.parts.timing), lanes2.replaceChildren(clip, ...still, timed, ghost, clipped, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }), this.parts.number);
-    let between = this.line - TAB - 6;
-    Object.assign(this.parts.count.style, { left: `${TAB}px`, width: `${between}px`, fontSize: `${Math.round(Math.min(between * 0.9, room * 0.6))}px` });
+    add(timed, this.parts.timing);
+    let region = { filterUnits: "userSpaceOnUse", x: -100, y: -100, width: Math.max(width, song.length * beat) + 200, height: height + 200 }, glows = ["playGlow", "goodGlow"].map((id) => {
+      let f = svg("filter", { id, ...region });
+      return add(f, svg("feDropShadow", { class: id, dx: 0, dy: 0, stdDeviation: this.glow / 2 })), f;
+    }), defs = svg("defs");
+    add(defs, ...glows), put(lanes2, defs, clip, ...still, timed, ghost, clipped, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }), ...this.parts.words, this.parts.number, this.parts.probe), this.parts.probe.setAttribute("x", String(TAB + 2)), this.parts.probe.setAttribute("y", String(top)), this.fitWords(Math.max(12, Math.min(18, gap * 0.36))), this.wides.clear(), this.wordAt.clear(), this.parts.count.dataset.key = "", this.frame();
   }
-  move(s) {
-    let { moving, ghost, number, count: count3, heard, skip } = this.parts, song = this.song;
-    moving.setAttribute("transform", `translate(${this.line - s.position * this.beat} 0)`), this.holdWords(s);
-    let next2 = s.marks.findIndex((m) => !m), due2 = next2 < 0 || s.screen !== "playing" ? [] : song.notes.filter((n2, i) => n2.start === song.notes[next2].start && !s.marks[i]), key2 = due2.map((n2) => `${n2.string}-${n2.fret}`).join() + this.width + this.gap;
+  /** The count before a round, big enough to read from a few feet and clear of the bands, their words and
+   * the notes: left of the bands where there is room for it, else over the strings, else under them. */
+  placeCount(shown2) {
+    let { count: count3, timing, lanes: lanes2, board } = this.parts;
+    if (!shown2) return;
+    let xs = [...timing.querySelectorAll("rect")].map((r) => Number(r.getAttribute("data-x"))), left = Math.min(this.line - this.gap * 0.45, ...xs), beside = left - TAB - 8, top = lanes2.getBoundingClientRect().top - board.getBoundingClientRect().top, room = board.clientHeight, FRAME = 21, foot = top + lanes2.getBoundingClientRect().height, above = top + this.band.top - 2 * (WORDS + 1) - 8 - FRAME, below = room - foot - FRAME + 1, key2 = `${beside} ${above} ${below} ${room} ${shown2.length}`;
+    if (count3.dataset.key === key2) return;
+    count3.dataset.key = key2;
+    let READ = 44, x, y, w, h;
+    beside >= READ || beside >= above && beside >= below ? [x, y, w, h] = [TAB + 4, 0, beside, room] : (h = Math.max(above, below), y = above >= below ? 0 : room - below - 2, w = Math.min(2 * h, this.width - TAB), x = Math.max(TAB, this.line - w / 2));
+    let put2 = (font2) => {
+      this.parts.measure.style.fontSize = `${font2}px`;
+      let type = this.parts.measure.getBoundingClientRect(), line2 = Math.ceil(type.height), wide = Math.ceil(type.width * shown2.length + font2 * 0.1);
+      return Object.assign(count3.style, { left: `${x + (w - wide) / 2}px`, width: `${wide}px`, top: `${y + (h - line2) / 2}px`, height: `${line2}px`, fontSize: `${font2}px`, lineHeight: `${line2}px` }), Math.max(line2 / h, wide / w);
+    }, font = Math.round(Math.min(w * 0.9, h / 1.15, 160)), over = put2(font);
+    over > 1 && put2(Math.floor(font / over));
+  }
+  /** The facts that fit on their line, the rest left off: the best first, then the instrument, notes right last (plan 1b). */
+  fitFacts() {
+    let line2 = this.parts.facts, spans = [...line2.children], hidden = spans.map(() => !1), show = () => {
+      let first = !0;
+      spans.forEach((f, i) => {
+        f.hidden = hidden[i], this.say(f, first || hidden[i] ? this.facts[i] ?? "" : `\xB7 ${this.facts[i] ?? ""}`), hidden[i] || (first = !1);
+      });
+    };
+    show();
+    let over = () => line2.scrollHeight > line2.clientHeight + 0.5 || line2.scrollWidth > line2.clientWidth + 0.5;
+    for (let i of [2, 0, 1]) spans[i] && over() && (hidden[i] = !0, show());
+  }
+  /** The facts' words, as gameWords() gives them. */
+  facts = [];
+  /** An element with its words. */
+  named(e, text2) {
+    return this.say(e, text2), e;
+  }
+  /** How far bright things glow, in px: the look's --glow, read as the notes move, so a new look's shows. */
+  glow = 6;
+  glowing() {
+    let glow = parseFloat(getComputedStyle(this.place).getPropertyValue("--glow")) || 0;
+    glow !== this.glow && (this.glow = glow, this.parts.lanes.querySelectorAll("feDropShadow").forEach((f) => f.setAttribute("stdDeviation", String(glow / 2))));
+  }
+  move(s, words = gameWords(s)) {
+    let { moving, ghost, number, count: count3, heard, skip } = this.parts;
+    this.glowing();
+    let shift = this.line - s.position * this.beat;
+    moving.setAttribute("transform", `translate(${shift} 0)`), this.placeWords();
+    let next2 = s.marks.findIndex((m) => !m), dueNow = due(s), key2 = dueNow.map((n2) => `${n2.string}-${n2.fret}`).join() + this.width + this.gap;
     if (ghost.dataset.key !== key2) {
       ghost.dataset.key = key2;
       let g = this.gap, middle = this.line + g * 0.42;
-      ghost.replaceChildren(...due2.map((n2) => svg("rect", { x: this.line, y: this.y(n2.string) - g * 0.42, width: g * 0.84, height: g * 0.84, rx: 8 }))), number.replaceChildren(...due2.flatMap((n2) => {
+      put(ghost, ...dueNow.map((n2) => svg("rect", { x: this.line, y: this.y(n2.string) - g * 0.42, width: g * 0.84, height: g * 0.84, rx: 8 }))), put(number, ...dueNow.flatMap((n2) => {
         let wide = g * (0.14 + 0.3 * String(n2.fret).length);
         return [
           svg("rect", { x: middle - wide / 2, y: this.y(n2.string) - g * 0.3, width: wide, height: g * 0.6, rx: 4 }),
-          svg("text", { x: middle, y: this.y(n2.string) + g * 0.18, "font-size": g * 0.52, "text-anchor": "middle" }, String(n2.fret))
+          this.named(svg("text", { x: middle, y: this.y(n2.string) + g * 0.18, "font-size": g * 0.52, "text-anchor": "middle" }), String(n2.fret))
         ];
       }));
     }
-    this.timing(s, next2);
-    let said = s.screen === "playing" && !s.paused && !s.problem ? heardText(s.heard, due2.map((n2) => n2.pitch), s.refusedChord) : "";
-    heard.textContent !== said && (heard.textContent = said), skip.hidden = !s.canSkip || s.paused || !!s.problem;
-    let left = s.round.mode === "keepsTime" && s.position < s.startsAt && s.screen === "playing" && !s.problem ? String(Math.ceil(s.startsAt - s.position)) : "";
-    count3.textContent !== left && (count3.textContent = left);
+    this.uncover(dueNow, shift), this.timing(s, next2), this.say(heard, words.heard), skip.hidden = !s.canSkip || s.paused || !!s.problem, this.say(this.parts.count, words.count), this.placeCount(words.count);
+    let shown2 = JSON.stringify([words.heard, skip.hidden, words.count, count3.dataset.key]);
+    shown2 !== this.shown && (this.shown = shown2, this.frame());
   }
-  /** A note passing the left edge keeps its word in view: the word moves along the note, up to its end. */
-  holdWords(s) {
-    let song = this.song, edge = TAB + 2 - (this.line - s.position * this.beat);
+  /** The notes whose number is hidden because it lies under the next note's number at the line, or is
+   * cut by either edge of the strings. */
+  covered = /* @__PURE__ */ new Set();
+  /** The notes whose number is unpainted because an edge of the strings cuts it. */
+  edged = /* @__PURE__ */ new Set();
+  /** A note's own number is hidden while it lies under the patch showing the next note's number, so
+   * the two never show as one ("00"): the patch says the same, or what comes next. */
+  uncover(dueNow, shift) {
+    let song = this.song, g = this.gap, middle = this.line + g * 0.42, now2 = /* @__PURE__ */ new Set(), edged = /* @__PURE__ */ new Set(), patches = dueNow.map((n2) => ({ string: n2.string, half: g * (0.14 + 0.3 * String(n2.fret).length) / 2 }));
     for (let [i, n2] of song.notes.entries()) {
-      let start2 = n2.start * this.beat, was = this.held.get(i);
-      if (!was && start2 + 2 >= edge) continue;
-      let g = this.parts.blocks[i], mark = g.lastElementChild, words = !!mark.textContent, end = start2 + Number(g.firstElementChild.getAttribute("width"));
-      if (!words || !was && end <= edge) continue;
-      let wide = was?.wide || mark.getComputedTextLength(), at = Math.max(start2 + 2, Math.min(edge, end - wide)), gone = at < edge;
-      at === start2 + 2 ? this.held.delete(i) : this.held.set(i, { wide, at }), at !== was?.at && (mark.setAttribute("x", String(at)), gone ? mark.setAttribute("visibility", "hidden") : mark.removeAttribute("visibility"));
+      let fret = this.parts.blocks[i].children[1], x = Number(fret.getAttribute("x")) + shift, atEdge = Math.abs(x - this.width) < g || Math.abs(x - TAB) < g, word = this.wordAt.get(n2.string), nearWord = word && x > word[0] - g && x < word[1] + g;
+      if (Math.abs(x - middle) > g * 2 && !atEdge && !nearWord) continue;
+      let half = (atEdge ? fret.getComputedTextLength() : Number(fret.getAttribute("font-size")) * 0.62 * String(n2.fret).length) / 2, spare = Math.max(6, Number(fret.getAttribute("font-size")) * 0.25);
+      if (x - half < this.width && x + half + spare > this.width || x - half < TAB + spare && x + half > TAB) {
+        edged.add(i);
+        continue;
+      }
+      if (word && x + half > word[0] - 2 && x - half < word[1] + 2) {
+        edged.add(i);
+        continue;
+      }
+      patches.some((p) => p.string === n2.string && Math.abs(x - middle) < p.half + half + g * 0.25) && now2.add(i);
+    }
+    for (let i of this.covered) now2.has(i) || this.parts.blocks[i].children[1].removeAttribute("visibility");
+    for (let i of now2) this.parts.blocks[i].children[1].setAttribute("visibility", "hidden");
+    this.covered = now2;
+    for (let i of this.edged) edged.has(i) || this.parts.blocks[i].children[1].removeAttribute("fill-opacity");
+    for (let i of edged) this.parts.blocks[i].children[1].setAttribute("fill-opacity", "0");
+    this.edged = edged;
+  }
+  /** A note given its mark (or, with null, its mark taken back for a new round). Its word, if its mark
+   * is put in words, takes its string's row; any newer note on the string ends the older word, but only
+   * once that has shown GLANCE seconds: until then the newer mark waits, after any waiting already
+   * (placeWords()), so each word given shows. */
+  give(i, why) {
+    let string = this.song.notes[i].string, row = this.rows.get(string), waiting = this.pending.get(string) ?? [];
+    if (!why) {
+      row?.i === i && this.endWord(string), this.pending.set(string, waiting.filter((p) => p.i !== i));
+      return;
+    }
+    if (!(row && row.i > i || waiting.some((p) => p.i > i) || this.onString.get(string).some((j) => j > i && this.last?.marks[j]))) {
+      if (waiting.length || row && row.i !== i && (row.at < 0 || performance.now() / 1e3 - row.at < GLANCE)) {
+        this.pending.set(string, [...waiting, { i, why }]);
+        return;
+      }
+      this.take(i, why);
+    }
+  }
+  /** The note's word takes its string's row now (or, a note whose mark isn't put in words, ends the word there). */
+  take(i, why) {
+    let string = this.song.notes[i].string;
+    if (!this.worded[i]) {
+      this.rows.has(string) && this.endWord(string);
+      return;
+    }
+    let lines = this.lines(MARK[why]), [one, two] = lines;
+    this.rows.set(string, { i, at: -1, lines });
+    let w = this.parts.words[string - 1];
+    w.setAttribute("class", `word ${why}`), w.setAttribute("data-note", String(i));
+    let [a, b] = [...w.lastElementChild.children];
+    this.say(a, one), this.say(b, two), w.setAttribute("visibility", "hidden"), w.removeAttribute("data-key");
+  }
+  endWord(string) {
+    this.rows.delete(string), this.wordAt.delete(string);
+    let w = this.parts.words[string - 1];
+    w.setAttribute("visibility", "hidden"), w.removeAttribute("data-key");
+  }
+  /** A word on one line if it fits its place, else broken onto two at its space ("Wrong / chord"). */
+  lines(word) {
+    let room = this.line - CLEAR - (TAB + 2) - 2 * PAD, cut = word.indexOf(" ");
+    return cut < 0 || this.wide(word) <= room ? [word, ""] : [word.slice(0, cut), word.slice(cut + 1)];
+  }
+  /** The width of this writing at the words' size, measured once, in a hidden word of the same type. */
+  wide(writing) {
+    let key2 = `${this.wordSize} ${writing}`, known = this.wides.get(key2);
+    if (known !== void 0) return known;
+    let probe = this.parts.probe;
+    probe.setAttribute("font-size", String(this.wordSize)), this.say(probe, writing);
+    let wide = probe.getComputedTextLength();
+    return this.wides.set(key2, wide), wide;
+  }
+  /** The words' size: at most `most`, and less if "Missed" (the widest one-word mark) would not fit
+   * between the tabs and the line, but never under MARK_LEAST (the line is far enough in for that). */
+  fitWords(most) {
+    let size = (px) => {
+      this.wordSize = px;
+      for (let w of this.parts.words) w.lastElementChild.setAttribute("font-size", String(px));
+    };
+    size(most);
+    let room = this.line - CLEAR - (TAB + 2) - 2 * PAD, missed = this.wide(MARK.missed);
+    missed > room && size(Math.max(MARK_LEAST, Math.floor(most * room / missed * 10) / 10));
+    for (let [string, row] of [...this.rows]) {
+      let m = this.last?.marks[row.i];
+      m && (this.rows.delete(string), this.take(row.i, m.why), this.rows.get(string).at = row.at, this.parts.words[string - 1].removeAttribute("data-key"));
+    }
+  }
+  /** Each string's word, in its place on its own row just left of the line, over the notes, for at least
+   * READ_FOR seconds, or until a newer note on its string is given its own mark (give(), after GLANCE).
+   * A newer note coming near the place doesn't end it (review of 7a046b1: a "Missed" with the next note
+   * just behind, and a chord's "Not scored", showed 0-85 ms); the word is over the notes, on its patch.
+   * A word waits to show while an older note on its string is still to be marked. */
+  placeWords() {
+    let now2 = performance.now() / 1e3, right = this.line - CLEAR;
+    for (let [string, waiting] of this.pending) {
+      let row = this.rows.get(string), next2 = waiting[0];
+      next2 && (!row || row.at >= 0 && now2 - row.at >= GLANCE) && (waiting.shift(), this.take(next2.i, next2.why));
+    }
+    for (let [string, row] of [...this.rows]) {
+      if (row.at < 0 && this.onString.get(string).some((j) => j < row.i && !this.last?.marks[j])) continue;
+      let w = this.parts.words[string - 1], [a, b] = [...w.lastElementChild.children], [one, two] = row.lines, wide = Math.max(this.wide(one), two ? this.wide(two) : 0), place = [right - wide - 2 * PAD, right];
+      if (row.at < 0 && (row.at = now2), now2 - row.at >= HOLD_FOR) {
+        this.endWord(string);
+        continue;
+      }
+      this.wordAt.set(string, place);
+      let key2 = `${place[0]} ${this.wordSize} ${this.gap} ${this.top}`;
+      if (w.getAttribute("data-key") === key2) continue;
+      w.setAttribute("data-key", key2);
+      let size = this.wordSize, high = size * 1.1, rows = two ? 2 : 1, y = this.y(string), top = y - rows * high / 2;
+      [a, b].forEach((t, k) => {
+        t.setAttribute("x", String(right - PAD)), t.setAttribute("y", String(top + high * (k + 0.5) + size * 0.35));
+      });
+      let patch = w.firstElementChild;
+      for (let [k, v] of Object.entries({ x: place[0], y: top - 2, width: wide + 2 * PAD, height: rows * high + 4 })) patch.setAttribute(k, String(v));
+      w.removeAttribute("visibility");
     }
   }
   /** With "Show timing", the due note's leeway as three bands around the line: Right (full marks) across
@@ -1691,11 +2210,11 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, TAB = 30, WORDS = 11, svg
     let { timing } = this.parts, song = this.song, w = s.leeway[next2], round2 = s.round, show = s.showTiming && round2.mode === "keepsTime" && s.screen === "playing" && !s.problem && next2 >= 0 && w, perSecond = show && round2.mode === "keepsTime" ? this.beat / (60 / song.tempo / round2.speed) : 0, key2 = show ? `${next2} ${perSecond} ${this.band.top} ${this.band.height}` : "";
     if (timing.dataset.key === key2) return;
     if (timing.dataset.key = key2, !show) {
-      timing.replaceChildren();
+      put(timing);
       return;
     }
     let KINDS = ["late", "right", "early"], fresh = !timing.firstChild;
-    timing.classList.toggle("still", fresh), fresh && timing.append(...KINDS.map((k) => svg("rect", { class: k, x: 0, width: 1 })), ...KINDS.map((k) => svg("text", { class: k, x: 0, "text-anchor": "middle" }, MARK[k])));
+    timing.classList.toggle("still", fresh), fresh && add(timing, ...KINDS.map((k) => svg("rect", { class: k, x: 0, width: 1 })), ...KINDS.map((k) => this.named(svg("text", { class: k, x: 0, "text-anchor": "middle" }), MARK[k])));
     let regions = bands(w, this.line, perSecond), words = /* @__PURE__ */ new Map();
     timing.querySelectorAll("text").forEach((t) => {
       t.setAttribute("font-size", String(WORDS)), t.setAttribute("y", String(this.band.top - 4)), words.set(t.getAttribute("class"), t);
@@ -1704,22 +2223,36 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, TAB = 30, WORDS = 11, svg
     for (let k of KINDS) {
       let r = timing.querySelector(`rect.${k}`), { x, width } = regions[k], word = words.get(k), place = at[k];
       for (let [a, v] of [["y", this.band.top], ["height", this.band.height], ["data-x", x], ["data-width", width]]) r.setAttribute(a, String(v));
-      r.style.transform = `translate(${x}px,0) scaleX(${width})`, place === null ? word.setAttribute("display", "none") : word.removeAttribute("display"), place !== null && (word.style.transform = `translate(${place.x}px,${-place.row * (WORDS + 1)}px)`);
+      r.setAttribute("width", String(Math.max(0, width))), r.style.transform = `translate(${x}px,0)`, place === null ? word.setAttribute("display", "none") : word.removeAttribute("display"), place !== null && (word.style.transform = `translate(${place.x}px,${-place.row * (WORDS + 1)}px)`);
     }
   }
-  words(s) {
-    let { title, speed: tempo, message, controls } = this.parts, state = JSON.stringify([s.screen, s.round, s.roundNumber, s.result, s.rest, s.paused, s.problem, s.listening]);
+  words(s, w) {
+    let { title, speed: tempo, facts, message } = this.parts, state = JSON.stringify([w.title, w.chip, w.facts, w.message, s.screen, s.rest, s.paused, s.problem, s.listening]);
     if (state === this.said) return;
-    this.said = state;
-    let counting = !!s.result && s.screen === "playing" && s.round.mode === "keepsTime" && !s.problem && !s.paused;
-    title.textContent = s.song.title, tempo.textContent = counting ? `${s.result.score}% \xB7 ${nextRound(s.result.of, s.result.next)}` : `Round ${Math.max(1, s.roundNumber)} \xB7 ${speed(s.round)}`;
-    let lines = s.problem ? [problemText(s.problem, s.listening === "starting")] : s.paused ? [pausedText(s.listening === "starting")] : s.result && !counting ? [`${s.result.score}%`, nextRound(s.result.of, s.result.next)] : [];
-    message.className = `message ${s.result && !s.problem && !s.paused ? "result" : ""}`, message.hidden = !lines.length, message.replaceChildren(...lines.map((l, i) => make(i || lines.length === 1 ? "p" : "strong", "", l)));
-    let start2 = button("Start", () => this.actions.start(), "main");
-    start2.disabled = s.listening === "starting", controls.replaceChildren(...[
-      s.screen === "finished" ? button("Play again", () => this.actions.playAgain(), "main") : s.problem === "cannotHearChords" ? null : s.problem ? start2 : s.paused ? button("Carry on", () => this.actions.resume(), "main") : s.screen === "roundOver" && s.rest === "tap" ? button("Next round", () => this.actions.nextRound(), "main") : button("Pause", () => this.actions.pause()),
-      button("Songs", () => this.actions.leave())
-    ].filter((b) => b !== null));
+    this.said = state, this.say(title, w.title), this.say(tempo, w.chip), facts.children.length !== w.facts.length && put(facts, ...w.facts.map(() => box("span"))), this.facts = w.facts, this.fitFacts(), message.className = `message ${s.result && !s.problem && !s.paused ? "result" : ""}`, message.hidden = !w.message.length, put(message, ...w.message.map((l, i) => this.named(box(i || w.message.length === 1 ? "p" : "strong"), l)));
+    let a = this.actions, first = s.screen === "finished" ? ["Play again", () => a.playAgain(), "main"] : s.problem === "cannotHearChords" ? ["", () => {
+    }, ""] : s.problem ? ["Start", () => a.start(), "main"] : s.paused ? ["Carry on", () => a.resume(), "main"] : s.screen === "roundOver" && s.rest === "tap" ? ["Next round", () => a.nextRound(), "main"] : ["Pause", () => a.pause(), ""];
+    this.buttons([
+      ...first[0] ? [first] : [],
+      ["Songs", () => a.leave(), ""],
+      // Settings, where the page has them: the gear hides while the game shows (practice.html).
+      ...a.openSettings ? [["Settings", () => a.openSettings(), "settings"]] : []
+    ]);
+    let start2 = this.made.get("Start");
+    start2 && (start2.disabled = s.listening === "starting"), this.frame();
+  }
+  /** The buttons made, by their words: each is kept while it shows, so one that stays where it is keeps
+   * the keyboard's focus (closing the settings gives it back to Settings). */
+  made = /* @__PURE__ */ new Map();
+  buttons(wanted) {
+    let { controls } = this.parts, nodes = wanted.map(([words, act, css]) => {
+      let b = this.made.get(words) ?? button(words, act, css);
+      return css === "settings" && !b.querySelector("svg") && addFirst(b, gear()), this.made.set(words, b), b.onclick = act, b.className = css, b;
+    });
+    for (let old of [...controls.children]) nodes.includes(old) || old.remove();
+    nodes.forEach((n2, i) => {
+      controls.children[i] !== n2 && controls.insertBefore(n2, controls.children[i] ?? null);
+    });
   }
 };
 
@@ -1748,11 +2281,11 @@ var WordsView = class {
   }
   lines(s) {
     if (!s.song) return [];
-    let next2 = s.marks.findIndex((m) => !m), start2 = s.song.notes[next2]?.start, due2 = s.song.notes.filter((n2, i) => n2.start === start2 && !s.marks[i]), last = s.marks.filter((m) => m).at(-1);
+    let next2 = s.marks.findIndex((m) => !m), start2 = s.song.notes[next2]?.start, due3 = s.song.notes.filter((n2, i) => n2.start === start2 && !s.marks[i]), last = s.marks.filter((m) => m).at(-1);
     return [
       `Round ${Math.max(1, s.roundNumber)}, ${speed(s.round)}`,
-      s.problem ? problemText(s.problem, s.listening === "starting") : s.paused ? pausedText(s.listening === "starting") : s.result ? `${s.result.score}%. ${nextRound(s.result.of, s.result.next)}` : due2.length ? `Play ${due2.map((n2) => `string ${n2.string}, ${n2.fret ? `fret ${n2.fret}` : "open"}`).join(" with ")}` : "",
-      s.result || s.paused ? "" : heardText(s.heard, due2.map((n2) => n2.pitch), s.refusedChord),
+      s.problem ? problemText(s.problem, s.listening === "starting") : s.paused ? pausedText(s.listening === "starting") : s.result ? `${s.result.score}%. ${nextRound(s.result.of, s.result.next)}` : due3.length ? `Play ${due3.map((n2) => `string ${n2.string}, ${n2.fret ? `fret ${n2.fret}` : "open"}`).join(" with ")}` : "",
+      s.result || s.paused ? "" : heardText(s.heard, due3.map((n2) => n2.pitch), s.refusedChord),
       last && !s.result ? `Last note: ${MARK[last.why]}` : ""
     ].filter(Boolean);
   }
@@ -1760,8 +2293,14 @@ var WordsView = class {
 
 // src/practice/views/index.ts
 var VIEWS = {
-  "Scrolling tab": (place, actions) => new TabView(place, actions),
+  "Scrolling tab": (place, actions, dress2) => new TabView(place, actions, dress2),
   "Words only": (place, actions) => new WordsView(place, actions)
+};
+
+// src/practice/page-cover.ts
+var pageCover = () => {
+  let r = document.getElementById("gear")?.getBoundingClientRect();
+  return r && r.width > 0 ? [{ x: r.x, y: r.y, width: r.width, height: r.height }] : [];
 };
 
 // src/practice/page.ts
@@ -1791,6 +2330,7 @@ function startGame(place, { library: library2, openMicrophone: openMicrophone2, 
   }, delay = new Delay({ read: () => localStorage.getItem("delay"), write: (t) => localStorage.setItem("delay", t) }), scorer = {
     mark: (fact, round2) => simpleScorer.mark(fact, round2),
     score(facts, song, round2) {
+      $("timing").dataset.facts = JSON.stringify(facts);
       let late = facts.flatMap((f) => f.kind === "played" ? [Math.abs(f.lateBy * 1e3)] : []).sort((a, b) => a - b);
       return round2.mode === "keepsTime" && ($("timing").textContent = `Last round: ${late.length} of ${song.notes.length} notes heard${late.length ? `, half of them within ${Math.round(late[late.length >> 1])} ms` : ""}. Allowing for a delay of ${Math.round(delay.seconds * 1e3)} ms.`), simpleScorer.score(facts, song, round2);
     }
@@ -1811,8 +2351,8 @@ function startGame(place, { library: library2, openMicrophone: openMicrophone2, 
     stayAwake: (heard) => awake2.update(heard, performance.now())
   }, guard((s) => {
     latest = s, stage?.show(s), news(s);
-  }));
-  stage = new Stage(place, controller, { report, fallback: Object.values(VIEWS)[0] });
+  })), openSettings = () => $("gear").click(), actions = new Proxy(controller, { get: (c, k) => k === "openSettings" ? openSettings : typeof c[k] == "function" ? c[k].bind(c) : c[k] });
+  stage = new Stage(place, actions, { report, fallback: Object.values(VIEWS)[0] });
   let SPEEDS = [0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1, 1.1, 1.2, 1.3, 1.4, 1.5], menu2 = $("speed");
   menu2.append(new Option("Automatic", ""), new Option("Waits for you", "waits"), ...SPEEDS.map((s) => new Option(`${Math.round(s * 100)}%`, String(s)))), menu2.onchange = () => controller.setSpeed(menu2.value ? menu2.value === "waits" ? { mode: "waits" } : { mode: "keepsTime", speed: Number(menu2.value) } : null);
   let RESTS = [["Keep going", "0"], ["Short break", "4"], ["Long break", "10"], ["Wait for me", "tap"]], rest = $("rest");
@@ -1870,13 +2410,17 @@ function startGame(place, { library: library2, openMicrophone: openMicrophone2, 
   let fill = (id, names, choose) => {
     let menu3 = $(id);
     menu3.replaceChildren(...names.map((n2) => new Option(n2))), menu3.onchange = () => choose(menu3.value);
-  };
-  return fill("view", [...Object.keys(VIEWS), ...debug2 ? [BROKEN] : []], (name2) => stage.use(name2 === BROKEN ? brokenView : VIEWS[name2])), fill("player", [YOU, ...Object.keys(pretenders)], (name2) => {
+  }, chosen = Object.values(VIEWS)[0], dress2 = { ...dressFor(PLAIN), cover: pageCover }, draw4 = () => stage.use(chosen ? (place2, actions2) => chosen(place2, actions2, dress2) : brokenView);
+  return fill("view", [...Object.keys(VIEWS), ...debug2 ? [BROKEN] : []], (name2) => {
+    chosen = name2 === BROKEN ? null : VIEWS[name2], draw4();
+  }), fill("player", [YOU, ...Object.keys(pretenders)], (name2) => {
     let before = playing;
     name2 === YOU ? playing = you : (playing = player, player.player = name2), playing !== before && (controller.leave(), controller.pageHidden(), controller.pageShown());
-  }), stage.show(latest), stage.use(Object.values(VIEWS)[0]), (function frame() {
+  }), stage.show(latest), draw4(), (function frame() {
     requestAnimationFrame(frame), controller.tick(), player.play(latest);
-  })(), controller;
+  })(), { controller, dress(look2) {
+    dress2 = { ...dressFor(look2), cover: pageCover }, draw4();
+  } };
 }
 
 // src/practice/songs.ts
@@ -1976,9 +2520,9 @@ var OneMicrophone = class {
 };
 
 // src/shared/settings.ts
-function addSettings(gear, sheet, looks, current, use2) {
+function addSettings(gear2, sheet, looks, current, use2) {
   let menu2 = sheet.querySelector("#look");
-  menu2.replaceChildren(...looks.map((look2) => new Option(look2[0].toUpperCase() + look2.slice(1), look2))), menu2.value = current, menu2.onchange = () => use2(menu2.value), gear.onclick = () => {
+  menu2.replaceChildren(...looks.map((look2) => new Option(look2[0].toUpperCase() + look2.slice(1), look2))), menu2.value = current, menu2.onchange = () => use2(menu2.value), gear2.onclick = () => {
     sheet.showModal(), menu2.focus();
   }, sheet.onclick = (e) => {
     e.target === sheet && sheet.close();
@@ -2023,7 +2567,7 @@ var StayAwake = class {
 var DEFAULT_LOOK = "console";
 
 // src/shared/themes.ts
-var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Roboto Mono","Cascadia Mono",Menlo,Consolas,"DejaVu Sans Mono",monospace', THEMES = {
+var system = "system-ui,sans-serif", typewriter = 'Menlo,"Roboto Mono","Cascadia Mono",Consolas,"DejaVu Sans Mono",ui-monospace,monospace', THEMES = {
   headstock: {
     back: "#0f141c",
     panel: "#1d2833",
@@ -2071,7 +2615,22 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
     letters: "none",
     glow: "6px",
     round: "14px",
-    pressRound: "999px"
+    pressRound: "999px",
+    button1: "#0000",
+    button2: "#0000",
+    button3: "#0000",
+    buttonInk: "#f2f5f8",
+    buttonEdge: "#4a5a69",
+    buttonGlow: "#0000",
+    buttonRound: "999px",
+    chipFill: "#0000",
+    chipInk: "#f5a94a",
+    chipEdge: "#f5a94a",
+    title: "#f2f5f8",
+    titleGlow: "#0000",
+    rows: "rounded",
+    addYes: "#5fe08f",
+    addNo: "#7d8894"
   },
   console: {
     back: "#000000",
@@ -2109,7 +2668,7 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
     stateNew: "#ffa31a",
     stateOther: "#ffb4a0",
     stateAlready: "#9d95ff",
-    stateBroken: "#ff6600",
+    stateBroken: "#ff2f6e",
     stateInk: "#000000",
     trim: "#b083b8",
     trim2: "#ff8f66",
@@ -2120,7 +2679,22 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
     letters: "uppercase",
     glow: "6px",
     round: "14px",
-    pressRound: "999px"
+    pressRound: "999px",
+    button1: "#ffb35c",
+    button2: "#9d9dd6",
+    button3: "#ffcc99",
+    buttonInk: "#000000",
+    buttonEdge: "#0000",
+    buttonGlow: "#0000",
+    buttonRound: "999px",
+    chipFill: "#ff6600",
+    chipInk: "#000000",
+    chipEdge: "#ff6600",
+    title: "#ffb35c",
+    titleGlow: "#0000",
+    rows: "capped",
+    addYes: "#ff6600",
+    addNo: "#a8a6d6"
   },
   terminal: {
     back: "#150f07",
@@ -2157,7 +2731,7 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
     tabInk: "#ffbe66",
     stateNew: "#ffa92b",
     stateOther: "#ffd28a",
-    stateAlready: "#c4832f",
+    stateAlready: "#cc8a35",
     stateBroken: "#ff7145",
     stateInk: "#150f07",
     trim: "#c4832f",
@@ -2169,7 +2743,22 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
     letters: "none",
     glow: "8px",
     round: "7px",
-    pressRound: "2px"
+    pressRound: "2px",
+    button1: "#0000",
+    button2: "#0000",
+    button3: "#0000",
+    buttonInk: "#ffbe66",
+    buttonEdge: "#c4832f",
+    buttonGlow: "#ffa92b55",
+    buttonRound: "2px",
+    chipFill: "#0000",
+    chipInk: "#ffa51f",
+    chipEdge: "#ffa51f",
+    title: "#ffbe66",
+    titleGlow: "#ffa92b88",
+    rows: "bracketed",
+    addYes: "#ffa92b",
+    addNo: "#c4832f"
   },
   neon: {
     back: "#02060e",
@@ -2218,7 +2807,22 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
     letters: "none",
     glow: "6px",
     round: "14px",
-    pressRound: "8px"
+    pressRound: "8px",
+    button1: "#0000",
+    button2: "#0000",
+    button3: "#0000",
+    buttonInk: "#e8f8ff",
+    buttonEdge: "#45d5f7",
+    buttonGlow: "#45d5f788",
+    buttonRound: "999px",
+    chipFill: "#0000",
+    chipInk: "#ff9a2e",
+    chipEdge: "#ff9a2e",
+    title: "#7fe6ff",
+    titleGlow: "#45d5f7aa",
+    rows: "chamfered",
+    addYes: "#ff8a3d",
+    addNo: "#2f7dff"
   }
 };
 
@@ -2239,17 +2843,18 @@ var RANGES = {
   highFade: [0, 1],
   pick: [0.05, 0.5],
   level: [0.05, 0.8]
-}, BODY = { most: 3, hz: [50, 1e3], db: [0, 12] }, PLAIN = { kind: "string", decay: 2.5, bright: 0.5, highFade: 0.7, pick: 0.2, level: 0.5, body: [] }, within = (value, [low, high], usual) => typeof value == "number" && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : usual;
+}, BODY = { most: 3, hz: [50, 1e3], db: [0, 12] }, PLAIN2 = { kind: "string", decay: 2.5, bright: 0.5, highFade: 0.7, pick: 0.2, level: 0.5, body: [] }, within = (value, [low, high], usual) => typeof value == "number" && Number.isFinite(value) ? Math.min(high, Math.max(low, value)) : usual;
 function voiceFrom(data) {
   let d = data && typeof data == "object" ? data : {};
-  if (d.kind !== void 0 && d.kind !== "string") return { ...PLAIN };
-  let body = (Array.isArray(d.body) ? d.body : []).filter((b) => !!b && typeof b == "object").slice(0, BODY.most).map((b) => ({ hz: within(b.hz, BODY.hz, 100), db: within(b.db, BODY.db, 0) })), number = (name2) => within(d[name2], RANGES[name2], PLAIN[name2]);
+  if (d.kind !== void 0 && d.kind !== "string") return { ...PLAIN2 };
+  let body = (Array.isArray(d.body) ? d.body : []).filter((b) => !!b && typeof b == "object").slice(0, BODY.most).map((b) => ({ hz: within(b.hz, BODY.hz, 100), db: within(b.db, BODY.db, 0) })), number = (name2) => within(d[name2], RANGES[name2], PLAIN2[name2]);
   return { kind: "string", decay: number("decay"), bright: number("bright"), highFade: number("highFade"), pick: number("pick"), level: number("level"), body };
 }
 
 // src/shared/wear.ts
 function wear(name2, on = document.documentElement) {
   for (let [what, value] of Object.entries(THEMES[name2])) on.style.setProperty(`--${what}`, value);
+  on.dataset.rows = THEMES[name2].rows;
 }
 
 // src/tuner/octave.ts
@@ -3126,11 +3731,11 @@ function gauge(side2) {
   let d = side2 === "left" ? -1 : 1, { y, outer, inner, spread } = GAUGE2, x = 180 + d * GAUGE2.pivot, label = 180 + d * 124, at = (v, radius) => {
     let a = v * spread * Math.PI / 180;
     return `${(x + d * radius * Math.cos(a)).toFixed(1)} ${(y - radius * Math.sin(a)).toFixed(1)}`;
-  }, arc = (from, to, r, start2 = "M") => `${start2}${at(from, r)}A${r} ${r} 0 0 ${d > 0 == from > to ? 1 : 0} ${at(to, r)}`, band2 = (from, to) => `${arc(from, to, outer)}${arc(to, from, inner, "L")}Z`, ticks = (some, length) => some.flatMap((c) => [c, -c]).map((c) => `M${at(needle(c), inner - 3)}L${at(needle(c), inner - 3 - length)}`).join(""), middle = needle(MIDDLE_CENTS), noteX = x + d * 20, wave = (n2, way) => `M${noteX + way * (17 + n2 * 4)} ${y - 5 - 4 - n2 * 2}q${way * (3 + n2)} ${4 + n2 * 2} 0 ${8 + n2 * 4}`, box = (middle2, top, w, h) => `M${middle2 - w / 2 + 7} ${top}H${middle2 + w / 2 - 7}l7 7V${top + h - 7}l-7 7H${middle2 - w / 2 + 7}l-7 -7V${top + 7}Z`, beyond = (v, css) => `<path class="${css}" d="M${at(v * 1.09, inner - 1)}L${at(v * 1.17, (inner + outer) / 2)}L${at(v * 1.09, outer + 1)}M${at(v * 1.17, inner - 1)}L${at(v * 1.25, (inner + outer) / 2)}L${at(v * 1.17, outer + 1)}"/>`, end = d > 0 ? "start" : "end";
+  }, arc = (from, to, r, start2 = "M") => `${start2}${at(from, r)}A${r} ${r} 0 0 ${d > 0 == from > to ? 1 : 0} ${at(to, r)}`, band2 = (from, to) => `${arc(from, to, outer)}${arc(to, from, inner, "L")}Z`, ticks = (some, length) => some.flatMap((c) => [c, -c]).map((c) => `M${at(needle(c), inner - 3)}L${at(needle(c), inner - 3 - length)}`).join(""), middle = needle(MIDDLE_CENTS), noteX = x + d * 20, wave = (n2, way) => `M${noteX + way * (17 + n2 * 4)} ${y - 5 - 4 - n2 * 2}q${way * (3 + n2)} ${4 + n2 * 2} 0 ${8 + n2 * 4}`, box2 = (middle2, top, w, h) => `M${middle2 - w / 2 + 7} ${top}H${middle2 + w / 2 - 7}l7 7V${top + h - 7}l-7 7H${middle2 - w / 2 + 7}l-7 -7V${top + 7}Z`, beyond = (v, css) => `<path class="${css}" d="M${at(v * 1.09, inner - 1)}L${at(v * 1.17, (inner + outer) / 2)}L${at(v * 1.09, outer + 1)}M${at(v * 1.17, inner - 1)}L${at(v * 1.25, (inner + outer) / 2)}L${at(v * 1.17, outer + 1)}"/>`, end = d > 0 ? "start" : "end";
   return `<g class="gauge ${side2}">
     <path class="lead" d="M${label - d * 30} 279H${180 + d * 80}L${180 + d * 69} 290"/><circle class="lead-end" cx="${180 + d * 68}" cy="291" r="2.5"/>
-    <path class="label" d="${box(label, 266, 60, 26)}"/><text class="wanted" x="${label}" y="285.5"></text>
-    <path class="label wide" d="${box(180 + d * 123, 298, 136, 26)}"/><text class="reading" x="${180 + d * 123}" y="316"></text>
+    <path class="label" d="${box2(label, 266, 60, 26)}"/><text class="wanted" x="${label}" y="285.5"></text>
+    <path class="label wide" d="${box2(180 + d * 123, 298, 136, 26)}"/><text class="reading" x="${180 + d * 123}" y="316"></text>
     <text class="age" x="${180 + d * 123}" y="341"></text>
     <g class="dial"><path class="band" d="${band2(1, middle)}${band2(-middle, -1)}"/><path class="band good" d="${band2(middle, -middle)}"/>
     <path class="ticks" d="${ticks(TICKS.filter((c) => !LONG_TICKS.includes(c)), 6)}"/><path class="ticks long" d="${ticks(LONG_TICKS, 12)}"/><path class="middle" d="M${at(0, inner - 12)}L${at(0, outer + 3)}"/>
@@ -3388,7 +3993,7 @@ var VIEWS2 = {
 };
 
 // src/session/due.ts
-function due(s) {
+function due2(s) {
   if (s.checkAfter === "never") return !1;
   if (s.checkAfter === "every" || !s.head) return !0;
   let instrument = s.head.instrument.toLowerCase(), wait = s.checkAfter * 36e5, first = s.head.tunings?.[0], sameTuning = (c) => !s.tuning || (c.tuning ?? first) === s.tuning, quiets = (c) => c !== null && c.instrument.toLowerCase() === instrument && sameTuning(c) && c.at <= s.now && s.now - c.at < wait;
@@ -3407,7 +4012,7 @@ var CONDITIONS = {
     let [link, more] = s.links;
     return !more && !!link && "song" in link && s.head !== null && link.song.instrument.toLowerCase() !== s.head.instrument.toLowerCase();
   },
-  checkDue: (s) => due(s)
+  checkDue: (s) => due2(s)
 };
 
 // src/session/flow.ts
@@ -3652,7 +4257,7 @@ function headsFrom(instruments3) {
     ...i.tunings?.length && { tunings: i.tunings.map((t) => t.name) }
   })));
 }
-var tuningFor = (all, head, tuning) => head && findTuned(all, head.instrument, tuning);
+var tuningFor = (all, head, tuning) => head && findTuned(all, head.instrument, tuning), tuningFact = (head, tuning, songInstrument) => head && tuning && head.instrument === songInstrument ? tuning : null;
 
 // src/session/memory.ts
 function memory(store) {
@@ -3770,12 +4375,12 @@ var n = (x) => +x.toFixed(1), BODIES = {
     fine: '<path d="M-9.2 139.8H9.2"/>',
     parts: '<circle cy="109.5" r="11"/><rect x="-15.4" y="137.2" width="30.8" height="8.4" rx="1"/>'
   }
-}, PLAIN2 = { nut: 6.5, end: 9, neckEnd: 160, scale: 222, frets: 22, dots: [3, 5, 7, 9, 12, 15, 17, 19, 21], spread: 7.4, half: 12, bottom: 160, joint: [160, 160], outline: "", fine: "", parts: "" };
+}, PLAIN3 = { nut: 6.5, end: 9, neckEnd: 160, scale: 222, frets: 22, dots: [3, 5, 7, 9, 12, 15, 17, 19, 21], spread: 7.4, half: 12, bottom: 160, joint: [160, 160], outline: "", fine: "", parts: "" };
 var BIG_PEGS = 2;
 function sideBySide(pictures2) {
   let drawn = pictures2.map(({ body, head }) => {
     let svg2 = drawing(body, head, { pegs: BIG_PEGS }), [x, y, w, h] = /viewBox="(\S+) (\S+) (\S+) (\S+)"/.exec(svg2).slice(1).map(Number);
-    return { svg: svg2, x, y, w, h, shown: (BODIES[body] ?? PLAIN2).shown ?? 1 };
+    return { svg: svg2, x, y, w, h, shown: (BODIES[body] ?? PLAIN3).shown ?? 1 };
   }), aspect = Math.max(...drawn.map((d) => d.w / d.h * d.shown));
   return drawn.map(({ svg: svg2, x, y, w, h, shown: shown2 }) => {
     let fh = h / shown2, fw = fh * aspect;
@@ -3787,7 +4392,7 @@ function headOnNeck(nutWidth) {
   return { transform: `scale(${+s.toFixed(4)}) translate(${-180} ${-300})`, at: (x, y) => [n((x - 180) * s), n((y - 300) * s)] };
 }
 function drawing(body, head, { headOnly = !1, mark = null, pegs: big = 1 } = {}) {
-  let b = BODIES[body] ?? PLAIN2, nut = b.nut, end = b.end, half = (y) => n(nut + (end - nut) * y / b.neckEnd), count3 = head ? head.left.length + head.right.length : 0, parts = head && count3 > 1 ? headParts(count3, head) : null, on = headOnNeck(2 * nut), fretY = (k) => n(b.scale * (1 - 2 ** (-k / 12))), frets = "", dots = "";
+  let b = BODIES[body] ?? PLAIN3, nut = b.nut, end = b.end, half = (y) => n(nut + (end - nut) * y / b.neckEnd), count3 = head ? head.left.length + head.right.length : 0, parts = head && count3 > 1 ? headParts(count3, head) : null, on = headOnNeck(2 * nut), fretY = (k) => n(b.scale * (1 - 2 ** (-k / 12))), frets = "", dots = "";
   for (let k = 1; k <= b.frets; k++) frets += `M${-half(fretY(k))} ${fretY(k)}H${half(fretY(k))}`;
   for (let k of b.dots) {
     let y = n((fretY(k - 1) + fretY(k)) / 2), x = k % 12 ? [0] : [-half(y) / 2, half(y) / 2];
@@ -3809,7 +4414,7 @@ function drawing(body, head, { headOnly = !1, mark = null, pegs: big = 1 } = {})
     });
   }
   let [jl, jr] = b.joint, pad = 3, w = n(wide + pad), bottom = headOnly ? 4 * nut : b.bottom, outline = b.outline && `<path d="M${-half(jl)} ${jl}${b.outline}L${half(jr)} ${jr}"/>`;
-  return `<svg class="drawing" viewBox="${-w} ${n(top - pad)} ${2 * w} ${n(bottom - top + 2 * pad)}" aria-hidden="true" focusable="false"><g fill="none" stroke-linejoin="round" stroke-linecap="round">` + (headOnly ? "" : `<g class="body ${b === PLAIN2 ? "plain" : body}">${outline}<g class="fine">${b.fine}</g>${b.parts}</g>`) + `<path class="frets" d="${frets}"/><path class="dots" d="${dots}"/><path class="neck" d="M${-n(nut)} 0L${-n(end)} ${b.neckEnd}H${n(end)}L${n(nut)} 0Z"/>` + (parts ? `<g class="head" data-shape="${head.shape}"><path transform="${on.transform}" d="${parts.outline}"/>${pegs}</g>` : `<path class="head" d="M${-n(nut)} 0L${-n(nut * 1.2)} ${n(-nut * 4)}H${n(nut * 1.2)}L${n(nut)} 0"/>`) + `<path class="strings" d="${strings}"/>${marked}</g></svg>`;
+  return `<svg class="drawing" viewBox="${-w} ${n(top - pad)} ${2 * w} ${n(bottom - top + 2 * pad)}" aria-hidden="true" focusable="false"><g fill="none" stroke-linejoin="round" stroke-linecap="round">` + (headOnly ? "" : `<g class="body ${b === PLAIN3 ? "plain" : body}">${outline}<g class="fine">${b.fine}</g>${b.parts}</g>`) + `<path class="frets" d="${frets}"/><path class="dots" d="${dots}"/><path class="neck" d="M${-n(nut)} 0L${-n(end)} ${b.neckEnd}H${n(end)}L${n(nut)} 0Z"/>` + (parts ? `<g class="head" data-shape="${head.shape}"><path transform="${on.transform}" d="${parts.outline}"/>${pegs}</g>` : `<path class="head" d="M${-n(nut)} 0L${-n(nut * 1.2)} ${n(-nut * 4)}H${n(nut * 1.2)}L${n(nut)} 0"/>`) + `<path class="strings" d="${strings}"/>${marked}</g></svg>`;
 }
 
 // src/session/views/choose.css
@@ -3853,7 +4458,7 @@ var choose_default = `/* The choose screen, in steps: the question with Back and
 // src/session/views/words.ts
 var count = (n2, what) => `${n2} ${what}${n2 === 1 ? "" : "s"}`;
 function linkProblemText(p) {
-  let bar = "bar" in p ? p.bar === 0 ? "The pickup bar" : `Bar ${p.bar}` : "";
+  let bar2 = "bar" in p ? p.bar === 0 ? "The pickup bar" : `Bar ${p.bar}` : "";
   switch (p.kind) {
     case "noNotes":
       return "The link has no notes.";
@@ -3864,15 +4469,15 @@ function linkProblemText(p) {
     case "setting":
       return `"${p.found}" doesn't work for ${p.name}.`;
     case "unreadable":
-      return `${bar}: "${p.found}" can't be read. A note looks like 6-5:1.`;
+      return `${bar2}: "${p.found}" can't be read. A note looks like 6-5:1.`;
     case "noSuchString":
-      return `${bar}: ${p.found} uses a string this instrument doesn't have.`;
+      return `${bar2}: ${p.found} uses a string this instrument doesn't have.`;
     case "noSuchFret":
-      return `${bar}: ${p.found} uses a fret above 24.`;
+      return `${bar2}: ${p.found} uses a fret above 24.`;
     case "stringTwice":
-      return `${bar}: ${p.found} uses a string that's already in the same chord.`;
+      return `${bar2}: ${p.found} uses a string that's already in the same chord.`;
     case "barLength":
-      return `${bar} has ${count(p.found, "beat")} instead of ${p.expected}.`;
+      return `${bar2} has ${count(p.found, "beat")} instead of ${p.expected}.`;
   }
 }
 var otherInstrumentText = (song, playing) => `This song is for ${song.toLowerCase()}. You're playing ${playing.toLowerCase()}.`;
@@ -4004,8 +4609,8 @@ function el2(tag, cls = "", ...children) {
   return cls && (e.className = cls), e.append(...children.filter((c) => c !== null && c !== !1 && c !== void 0 && c !== "")), e;
 }
 function headIcon(head) {
-  let box = el2("span", "head-icon");
-  return box.innerHTML = drawing("", head, { headOnly: !0 }), box;
+  let box2 = el2("span", "head-icon");
+  return box2.innerHTML = drawing("", head, { headOnly: !0 }), box2;
 }
 var line = (text2) => text2 && el2("span", "progress", ...text2.split(" \xB7 ").flatMap((part, i, all) => [i ? " " : "", el2("span", "", i < all.length - 1 ? `${part} \xB7` : part)])), PLAY = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M6 3.5v17L21 12Z"/></svg>', STOP = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="5" y="5" width="14" height="14" rx="1.5"/></svg>';
 function carryOnCard(x, play) {
@@ -4041,12 +4646,12 @@ function songRow(r, actions) {
     }, no.onclick = (e) => {
       counts(e) && ask(null);
     };
-    let box = el2("div", "confirm", el2("span", "", `Remove ${r.title}?`), yes, no);
-    return box.addEventListener("pointerdown", () => {
+    let box2 = el2("div", "confirm", el2("span", "", `Remove ${r.title}?`), yes, no);
+    return box2.addEventListener("pointerdown", () => {
       pressed = !0;
-    }), box.addEventListener("keydown", (e) => {
+    }), box2.addEventListener("keydown", (e) => {
       e.key === "Escape" && ask(null);
-    }), li.replaceChildren(box), li;
+    }), li.replaceChildren(box2), li;
   }
   offer && (offer.setAttribute("aria-label", `Remove ${r.title}`), offer.dataset.keep = `offer ${r.id}`, offer.onclick = asking, li.append(offer)), li.append(hear);
   let timer, from = { x: 0, y: 0 }, stop = () => clearTimeout(timer);
@@ -4062,7 +4667,7 @@ function songRow(r, actions) {
     e.preventDefault(), stop(), held = !0, asking();
   }), li;
 }
-function addBox(add) {
+function addBox(add2) {
   let link = el2("textarea"), id = "add-link";
   link.id = id, link.dataset.keep = "add-link", link.rows = 1, link.required = !0, link.inputMode = "url", link.autocomplete = "off", link.spellcheck = !1, link.setAttribute("autocapitalize", "off");
   let label = el2("label", "", "Add a song from a link");
@@ -4075,7 +4680,7 @@ function addBox(add) {
   return link.addEventListener("input", grow), link.addEventListener("keydown", (e) => {
     e.key === "Enter" && !e.shiftKey && !e.isComposing && (e.preventDefault(), form.requestSubmit());
   }), form.onsubmit = (e) => {
-    e.preventDefault(), add(link.value);
+    e.preventDefault(), add2(link.value);
   }, form;
 }
 
@@ -4101,6 +4706,7 @@ var session_default = `/* Colours, type and glow come from shared/themes.ts, so 
    are many; nothing else may need scrolling. Upright, one column: Carry on, the box, then the songs. */
 .session.home{max-width:1180px}
 .session .home-top h1{flex:0 1 auto}
+.session h1 .whole{white-space:nowrap}
 .session .home-top .tune{margin-left:auto}
 .session .home-top button{min-height:50px}
 .session .home-top .quiet{min-height:42px}
@@ -4152,21 +4758,65 @@ var session_default = `/* Colours, type and glow come from shared/themes.ts, so 
   .session .home{flex:1 1 0;min-height:0;margin-top:8px;grid-template-columns:minmax(0,5fr) minmax(0,6fr)}
   /* Each side scrolls on its own if it must, with room for the glow and the focus ring. */
   .session .start,.session .songs{min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:8px;margin:-8px}
-  .session .start{justify-content:space-between}
   .session .carry-on{flex:none}
-  .session .carry-on .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
+  .session .carry-on .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
   .session .add{flex:none}
 }
-/* Several links pasted at once: the list scrolls between the question and the buttons, which stay on screen. */
+/* Several links pasted at once: the list scrolls between the question and the buttons, which stay on screen.
+   Each row is a cap with its number and state, and a panel with the title and a detail, tinted by its
+   state. The look chooses the rows' shape (data-rows, set by wear()): 'capped', the plain rules here,
+   a round cap joined to a panel; or the rules below that start [data-rows=\u2026]. Only colour, corners and lines change: never a word. */
 .session.many{height:calc(100dvh - 24px);display:flex;flex-direction:column}
 .session .adding{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
-.session .adding li{flex:none;display:grid;grid-template-columns:76px minmax(0,1fr);gap:6px;overflow-wrap:anywhere}
+.session .adding li{flex:none;display:grid;grid-template-columns:76px minmax(0,1fr);gap:6px;overflow-wrap:anywhere;--tint:color-mix(in srgb,var(--state) 14%,var(--panel))}
 .session .adding .cap{display:grid;place-content:center;justify-items:center;padding:8px 4px;border-radius:var(--pressRound) 0 0 var(--pressRound);background:var(--state);color:var(--stateInk);text-align:center;line-height:1.1}
 .session .adding .cap b{font-size:24px}.session .adding .cap span{font-size:13px;font-weight:600}
-.session .adding .panel{display:grid;align-content:center;gap:2px;padding:10px 16px;border-radius:0 var(--round) var(--round) 0;background:color-mix(in srgb,var(--state) 14%,var(--panel))}
+.session .adding .panel{display:grid;align-content:center;gap:2px;padding:10px 16px;border-radius:0 var(--round) var(--round) 0;background:var(--tint)}
 .session .adding .panel b{font-size:21px;line-height:1.2}.session .adding .panel span{font-size:17px;color:var(--soft)}
 .session .adding .new{--state:var(--stateNew)}.session .adding .other{--state:var(--stateOther)}.session .adding .already{--state:var(--stateAlready)}.session .adding .broken{--state:var(--stateBroken)}
 .session.many .buttons{flex:none}
+.session.many .buttons .main{background:var(--addYes);border-color:var(--addYes);box-shadow:0 0 var(--glow) var(--addYes)}
+.session.many .buttons button:not(.main){border-color:var(--addNo)}
+/* Big pills, both filled. */
+[data-rows=capped] .session.many .buttons button{min-height:64px;padding:0 34px}
+[data-rows=capped] .session.many .buttons button:not(.main){background:var(--addNo);color:var(--noteInk)}
+/* One plain rounded row: the cap and panel meet. */
+[data-rows=rounded] .session .adding li{gap:0}
+[data-rows=rounded] .session .adding .cap{border-radius:var(--round) 0 0 var(--round)}
+/* A box with bracket corners in the state's colour; the number between brackets; corner triangles
+   on a link that can't be read. Brackets on the buttons too. */
+[data-rows=bracketed] .session .adding li{position:relative;gap:0;grid-template-columns:auto minmax(0,1fr);padding:4px 6px;border:1px solid color-mix(in srgb,var(--state) 35%,var(--back));
+    background:linear-gradient(var(--state) 0 0) 0 0/14px 2px no-repeat,linear-gradient(var(--state) 0 0) 0 0/2px 14px no-repeat,linear-gradient(var(--state) 0 0) 100% 0/14px 2px no-repeat,linear-gradient(var(--state) 0 0) 100% 0/2px 14px no-repeat,
+      linear-gradient(var(--state) 0 0) 0 100%/14px 2px no-repeat,linear-gradient(var(--state) 0 0) 0 100%/2px 14px no-repeat,linear-gradient(var(--state) 0 0) 100% 100%/14px 2px no-repeat,linear-gradient(var(--state) 0 0) 100% 100%/2px 14px no-repeat,var(--tint)}
+[data-rows=bracketed] .session .adding .cap{width:88px;padding:6px 4px;border-radius:0;background:none;color:var(--state)}
+[data-rows=bracketed] .session .adding .cap b{padding:0 9px;font-size:22px;background:linear-gradient(currentColor 0 0) 0 0/2px 100% no-repeat,linear-gradient(currentColor 0 0) 0 0/6px 2px no-repeat,linear-gradient(currentColor 0 0) 0 100%/6px 2px no-repeat,
+    linear-gradient(currentColor 0 0) 100% 0/2px 100% no-repeat,linear-gradient(currentColor 0 0) 100% 0/6px 2px no-repeat,linear-gradient(currentColor 0 0) 100% 100%/6px 2px no-repeat}
+[data-rows=bracketed] .session .adding .panel{padding:10px 12px;border-radius:0;background:none}
+[data-rows=bracketed] .session .adding .broken::after{content:'';position:absolute;inset:5px;pointer-events:none;
+    background:linear-gradient(135deg,var(--state) 50%,transparent 0) 0 0/12px 12px no-repeat,linear-gradient(-45deg,var(--state) 50%,transparent 0) 100% 100%/12px 12px no-repeat}
+[data-rows=bracketed] .session.many .buttons{padding:0 6px;gap:20px}
+[data-rows=bracketed] .session.many .buttons button{position:relative;flex:1 1 auto;padding:0 12px}
+[data-rows=bracketed] .session.many .buttons button::before{content:'';position:absolute;inset:-7px;pointer-events:none;--mark:var(--addNo);
+    background:linear-gradient(var(--mark) 0 0) 0 0/12px 2px no-repeat,linear-gradient(var(--mark) 0 0) 0 0/2px 12px no-repeat,linear-gradient(var(--mark) 0 0) 100% 0/12px 2px no-repeat,linear-gradient(var(--mark) 0 0) 100% 0/2px 12px no-repeat,
+      linear-gradient(var(--mark) 0 0) 0 100%/12px 2px no-repeat,linear-gradient(var(--mark) 0 0) 0 100%/2px 12px no-repeat,linear-gradient(var(--mark) 0 0) 100% 100%/12px 2px no-repeat,linear-gradient(var(--mark) 0 0) 100% 100%/2px 12px no-repeat}
+[data-rows=bracketed] .session.many .buttons .main::before{--mark:var(--addYes)}
+/* Rows with cut corners, edged in the state's colour; the cap at the right end; a warning sign on a
+   link that can't be read. Add and Cancel cut the same way, each edged in its colour. */
+[data-rows=chamfered] .session .adding li{position:relative;isolation:isolate;gap:0;grid-template-columns:minmax(0,1fr) auto;
+    clip-path:polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px);background:color-mix(in srgb,var(--state) 70%,var(--back))}
+[data-rows=chamfered] .session .adding li::before{content:'';position:absolute;inset:2px;z-index:-1;clip-path:polygon(13px 0,100% 0,100% calc(100% - 13px),calc(100% - 13px) 100%,0 100%,0 13px);background:var(--tint)}
+[data-rows=chamfered] .session .adding .cap{order:1;min-width:64px;padding:8px 16px 8px 8px;border-radius:0;background:none;color:var(--state)}
+[data-rows=chamfered] .session .adding .cap b{font-size:20px}
+[data-rows=chamfered] .session .adding .panel{padding:12px 18px;border-radius:0;background:none}
+[data-rows=chamfered] .session .adding .broken .cap span::before{content:'';display:block;width:20px;height:18px;margin:2px auto 3px;background:currentColor;
+    mask:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 20 18'><path fill-rule='evenodd' d='M10 0 20 18H0zM9 6h2v6H9zm0 8h2v2H9z'/></svg>") 50% 50%/contain no-repeat}
+[data-rows=chamfered] .session.many .buttons button{position:relative;isolation:isolate;flex:1 1 0;border:0;border-radius:0;box-shadow:none;background:none;
+  --edge-colour:var(--addNo);--fill:color-mix(in srgb,var(--addNo) 14%,var(--back));color:var(--addNo)}
+/* The cut shape is drawn behind the button, not cut from it, so the focus ring is never clipped. */
+[data-rows=chamfered] .session.many .buttons button::before,[data-rows=chamfered] .session.many .buttons button::after{content:'';position:absolute;z-index:-1;pointer-events:none}
+[data-rows=chamfered] .session.many .buttons button::before{inset:0;clip-path:polygon(12px 0,100% 0,100% calc(100% - 12px),calc(100% - 12px) 100%,0 100%,0 12px);background:var(--edge-colour)}
+[data-rows=chamfered] .session.many .buttons button::after{inset:2px;clip-path:polygon(11px 0,100% 0,100% calc(100% - 11px),calc(100% - 11px) 100%,0 100%,0 11px);background:var(--fill)}
+[data-rows=chamfered] .session.many .buttons .main{--edge-colour:var(--addYes);--fill:color-mix(in srgb,var(--addYes) 14%,var(--back));color:var(--addYes)}
 /* Upright, the name has the first line to itself: Change and Tune go under it, at either end. */
 @media(orientation:portrait){.session .home-top h1{flex:1 1 calc(100% - 60px)}}
 /* On a big screen, Carry on is bigger too. */
@@ -4184,7 +4834,7 @@ function make2(tag, cls = "", ...children) {
   let e = document.createElement(tag);
   return cls && (e.className = cls), e.append(...children.filter((c) => c !== null && c !== !1)), e;
 }
-var PlainView = class {
+var whole = (name2) => name2.split(/(\([^)]*\))/).filter(Boolean).map((p) => p.startsWith("(") ? make2("span", "whole", p) : p), PlainView = class {
   screen;
   actions;
   /** Only redrawn when what's shown changes, so typing in the link box isn't lost. */
@@ -4217,8 +4867,8 @@ var PlainView = class {
     this.settle = null;
     let keep = (document.activeElement instanceof HTMLElement && this.screen.contains(document.activeElement) ? document.activeElement : null)?.dataset.keep, typed = this.screen.querySelector('[data-keep="add-link"]');
     this.screen.replaceChildren(...this.draw(s).filter((c) => c !== null && c !== !1));
-    let box = this.screen.querySelector('[data-keep="add-link"]');
-    typed?.value && box && (box.value = typed.value, box.dispatchEvent(new Event("input")), box.setSelectionRange(typed.selectionStart, typed.selectionEnd)), keep && this.screen.querySelector(`[data-keep="${CSS.escape(keep)}"]`)?.focus({ preventScroll: !0 }), this.screen.hidden = s.screen === "song", this.screen.classList.toggle("choose", s.screen === "choose"), this.screen.classList.toggle("home", s.screen === "home"), this.screen.classList.toggle("many", s.screen === "many"), this.settle?.();
+    let box2 = this.screen.querySelector('[data-keep="add-link"]');
+    typed?.value && box2 && (box2.value = typed.value, box2.dispatchEvent(new Event("input")), box2.setSelectionRange(typed.selectionStart, typed.selectionEnd)), keep && this.screen.querySelector(`[data-keep="${CSS.escape(keep)}"]`)?.focus({ preventScroll: !0 }), this.screen.hidden = s.screen === "song", this.screen.classList.toggle("choose", s.screen === "choose"), this.screen.classList.toggle("home", s.screen === "home"), this.screen.classList.toggle("many", s.screen === "many"), this.settle?.();
   }
   button(text2, event, cls = "", ...more) {
     let b = make2("button", cls, text2, ...more);
@@ -4248,7 +4898,7 @@ var PlainView = class {
             "header",
             "home-top",
             s.head && headIcon(s.head),
-            make2("h1", "", headTitle(s)),
+            make2("h1", "", ...whole(headTitle(s))),
             this.button("Change", go("change"), "quiet"),
             this.button("Tune", go("tune"), "tune")
           ),
@@ -4297,7 +4947,7 @@ var PlainView = class {
         ] : [];
       // Several links pasted at once: one row each, in the order pasted. The list scrolls; the buttons stay.
       case "many": {
-        let { question, add } = manyText(s.adding);
+        let { question, add: add2 } = manyText(s.adding);
         return [
           this.top(question),
           // Each row: a cap with its number and state, joined to a panel with the title and a detail.
@@ -4305,7 +4955,7 @@ var PlainView = class {
             let { number, state, title, detail, tone } = addingRow(a, i);
             return make2("li", tone, make2("div", "cap", make2("b", "", number), make2("span", "", state)), make2("div", "panel", make2("b", "", title), detail && make2("span", "", detail)));
           })),
-          make2("div", "buttons", add && this.button(add, go("add"), "main"), this.button(add ? "Cancel" : "Back to songs", go("cancel")))
+          make2("div", "buttons", add2 && this.button(add2, go("add"), "main"), this.button(add2 ? "Cancel" : "Back to songs", go("cancel")))
         ];
       }
       // Only the frame: the page puts the tuner under it.
@@ -4344,7 +4994,7 @@ var kept = (() => {
 };
 use(look);
 addSettings($2("gear"), $2("settings"), Object.keys(THEMES), look, (name2) => {
-  look = name2, use(look), places.check.hidden || tunerStage?.use(tunerView());
+  look = name2, use(look), dress(lookData(look)), places.check.hidden || tunerStage?.use(tunerView());
   try {
     localStorage.setItem("look", name2);
   } catch {
@@ -4355,7 +5005,18 @@ screenMenu.addEventListener("change", () => {
 });
 var records = new Records({ read: () => localStorage.getItem("practice"), write: (t) => localStorage.setItem("practice", t) }, { wall: () => Date.now(), game: now }, { scorer: SCORER });
 records.tidy();
-var library = new Library({ read: () => localStorage.getItem("songs"), write: (t) => localStorage.setItem("songs", t) }, instruments2, debug ? [...BUILT_IN, ...WITH_CHORDS] : BUILT_IN, (song) => records.best(song)), session = null, game = startGame(places.game, { library, openMicrophone: mic.open, awake, debug, players: {}, news: guard((s) => session?.heardFromGame(s)), record: { round: guard((r) => records.round(playNews(r))) } }), voices = new Map([guitar_default, ukulele_default].map((i) => [i.name, voiceFrom(i.voice)])), preview = new SongPreview({ song: (id) => library.get(id), voice: (name2) => voices.get(name2) ?? voiceFrom(null), sound: new Speaker() }), tunerStage = null;
+var library = new Library({ read: () => localStorage.getItem("songs"), write: (t) => localStorage.setItem("songs", t) }, instruments2, debug ? [...BUILT_IN, ...WITH_CHORDS] : BUILT_IN, (song) => records.best(song)), session = null, factsSong = null, tuningNow = null, headNow = null, factsStale = !0, tellFacts = (song) => {
+  if (song !== factsSong && (factsSong = song, factsStale = !0), !factsStale || !song) return;
+  factsStale = !1;
+  let facts = { tuning: tuningFact(headNow, tuningNow, song.instrument), best: records.best(songKey(song)) };
+  queueMicrotask(() => game.setFacts(facts));
+}, { controller: game, dress } = startGame(places.game, { library, openMicrophone: mic.open, awake, debug, players: {}, news: guard((s) => {
+  tellFacts(s.song), session?.heardFromGame(s);
+}), record: { round: guard((r) => {
+  records.round(playNews(r)), factsStale = !0;
+}) } });
+dress(lookData(look));
+var voices = new Map([guitar_default, ukulele_default].map((i) => [i.name, voiceFrom(i.voice)])), preview = new SongPreview({ song: (id) => library.get(id), voice: (name2) => voices.get(name2) ?? voiceFrom(null), sound: new Speaker() }), tunerStage = null;
 async function loadTuner() {
   let answer = await fetch("tuner_wasm.wasm");
   if (!answer.ok) throw new Error(`tuner_wasm.wasm: ${answer.status}`);
@@ -4399,6 +5060,7 @@ session = new Controller3({
   now: () => Date.now(),
   read: (text2) => readLinks(text2, instruments2)
 }, guard((s) => {
+  (s.tuning !== tuningNow || s.head !== headNow) && (tuningNow = s.tuning, headNow = s.head, factsStale = !0);
   let tuned2 = tuningFor(tunedInstruments, s.head, s.tuning);
   tuned2 && library.setTuning(tuned2), sessionStage.show(s);
   let checking = s.screen === "checkFirst" || s.screen === "tuneOnly";
