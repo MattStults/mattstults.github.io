@@ -225,6 +225,21 @@ var THEMES = {
     accent: "#5fe08f",
     play: "#f2f5f8",
     focus: "#8fc7ff",
+    bandEarly: "#8870e0",
+    bandRight: "#00a0b0",
+    bandLate: "#c27bb4",
+    string1: "#1d2833",
+    string2: "#1d2833",
+    string3: "#1d2833",
+    string4: "#1d2833",
+    string5: "#1d2833",
+    string6: "#1d2833",
+    tabInk: "#aab5bf",
+    stateNew: "#1d2833",
+    stateOther: "#1d2833",
+    stateAlready: "#1d2833",
+    stateBroken: "#1d2833",
+    stateInk: "#f2f5f8",
     trim: "#7d8894",
     trim2: "#aab5bf",
     trim3: "#f5a94a",
@@ -234,7 +249,10 @@ var THEMES = {
     letters: "none",
     glow: "6px",
     round: "14px",
-    pressRound: "999px"
+    pressRound: "999px",
+    rows: "rounded",
+    addYes: "#5fe08f",
+    addNo: "#7d8894"
   },
   console: {
     back: "#000000",
@@ -259,6 +277,21 @@ var THEMES = {
     accent: "#ffb35c",
     play: "#ffb35c",
     focus: "#8fc7ff",
+    bandEarly: "#8297cd",
+    bandRight: "#3fd0cf",
+    bandLate: "#b0609a",
+    string1: "#ffd84d",
+    string2: "#ff5f1a",
+    string3: "#b083b8",
+    string4: "#fecb96",
+    string5: "#f29ad8",
+    string6: "#8fb3e0",
+    tabInk: "#000000",
+    stateNew: "#ffa31a",
+    stateOther: "#ffb4a0",
+    stateAlready: "#9d95ff",
+    stateBroken: "#ff2f6e",
+    stateInk: "#000000",
     trim: "#b083b8",
     trim2: "#ff8f66",
     trim3: "#ff6600",
@@ -268,7 +301,10 @@ var THEMES = {
     letters: "uppercase",
     glow: "6px",
     round: "14px",
-    pressRound: "999px"
+    pressRound: "999px",
+    rows: "capped",
+    addYes: "#ff6600",
+    addNo: "#a8a6d6"
   },
   terminal: {
     back: "#150f07",
@@ -293,6 +329,21 @@ var THEMES = {
     accent: "#ffa92b",
     play: "#ffa92b",
     focus: "#fff0d4",
+    bandEarly: "#c8902a",
+    bandRight: "#38b47e",
+    bandLate: "#d0705e",
+    string1: "#150f07",
+    string2: "#150f07",
+    string3: "#150f07",
+    string4: "#150f07",
+    string5: "#150f07",
+    string6: "#150f07",
+    tabInk: "#ffbe66",
+    stateNew: "#ffa92b",
+    stateOther: "#ffd28a",
+    stateAlready: "#cc8a35",
+    stateBroken: "#ff7145",
+    stateInk: "#150f07",
     trim: "#c4832f",
     trim2: "#ffbe66",
     trim3: "#ffa51f",
@@ -302,7 +353,10 @@ var THEMES = {
     letters: "none",
     glow: "8px",
     round: "7px",
-    pressRound: "2px"
+    pressRound: "2px",
+    rows: "bracketed",
+    addYes: "#ffa92b",
+    addNo: "#c4832f"
   },
   neon: {
     back: "#02060e",
@@ -327,6 +381,21 @@ var THEMES = {
     accent: "#45d5f7",
     play: "#45d5f7",
     focus: "#8fc7ff",
+    bandEarly: "#5580ff",
+    bandRight: "#c46bff",
+    bandLate: "#ff5ab4",
+    string1: "#5fd8f0",
+    string2: "#ffe14d",
+    string3: "#c0c0d8",
+    string4: "#ffc8a0",
+    string5: "#ff8fd0",
+    string6: "#a0e8c8",
+    tabInk: "#1d0d00",
+    stateNew: "#45d5f7",
+    stateOther: "#ffc8a0",
+    stateAlready: "#bda6ff",
+    stateBroken: "#ff6d7c",
+    stateInk: "#02060e",
     trim: "#5b93ab",
     trim2: "#8cc9e2",
     trim3: "#45d5f7",
@@ -336,13 +405,17 @@ var THEMES = {
     letters: "none",
     glow: "6px",
     round: "14px",
-    pressRound: "8px"
+    pressRound: "8px",
+    rows: "chamfered",
+    addYes: "#ff8a3d",
+    addNo: "#2f7dff"
   }
 };
 
 // src/shared/wear.ts
 function wear(name, on = document.documentElement) {
   for (const [what, value] of Object.entries(THEMES[name])) on.style.setProperty(`--${what}`, value);
+  on.dataset["rows"] = THEMES[name].rows;
 }
 
 // src/shared/listening.ts
