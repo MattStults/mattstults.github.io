@@ -296,6 +296,28 @@ function readSong(text2, instruments3, longest = 2e4) {
 function readLink(text2, instruments3) {
   return readSong(text2.trim().replace(/^[^#]*#/, ""), instruments3);
 }
+function readLinks(text2, instruments3) {
+  let links = splitLinks(text2);
+  return (links.length ? links : [text2]).map((link) => readLink(link, instruments3));
+}
+function splitLinks(text2) {
+  let links = [], joining = !1, title = null, endsInTitle = () => /(?:^|[#&])title=[^&]*$/.test(links.at(-1));
+  for (let word of text2.split(/\s+/).flatMap((w) => w.split(/;(?=(?:[^\s;]*#)?v=)/))) {
+    let bare = unwrap(word);
+    startsLink(bare) ? (links.push(bare), joining = !0, title = endsInTitle() ? [] : null) : joining && isNotes(bare) ? links[links.length - 1] += ` ${bare}` : title && /&\w+=/.test(bare) ? (links[links.length - 1] += ` ${[...title, bare].join(" ")}`, joining = !0, title = endsInTitle() ? [] : null) : (joining = !1, title && (title.push(word), title.join(" ").length > 80 && (title = null)));
+  }
+  return links;
+}
+var startsLink = (word) => /(?:^|&)v=/.test(word.slice(word.indexOf("#") + 1)), isNotes = (word) => /^[\d:.,/+r-]+$/.test(word) && /\d-\d|(?:^|[,+/])r(?:[:,+/]|$)/.test(word);
+function unwrap(word) {
+  let markdown = word.lastIndexOf("]("), whole = markdown < 0 ? word : word.slice(markdown + 2), lead = /^[<>()[\]"']*/.exec(whole)[0], quotes = lead.includes("'") ? `<>"'` : '<>"', w = whole.slice(lead.length).replace(/([>)\]"'])[,.;:!?]+$/, "$1").replace(new RegExp(`[${quotes}]+$`), ""), count3 = (c) => w.split(c).length - 1, round2 = count3(")") - count3("("), square = count3("]") - count3("[");
+  for (; ; ) {
+    if (w.endsWith(")") && round2 > 0) round2--;
+    else if (w.endsWith("]") && square > 0) square--;
+    else if (!new RegExp(`[${quotes}]$`).test(w) && !(/[,.;:!?]$/.test(w) && !/(?:^|[#&])title=[^&]*$/.test(w))) return w;
+    w = w.slice(0, -1);
+  }
+}
 function writeSong(song) {
   let text2 = (n2) => String(tidy2(n2)), bars = [], ends = song.pickup ? [song.pickup] : [];
   for (; (ends.at(-1) ?? 0) < song.length - 0.05; ) ends.push((ends.at(-1) ?? 0) + song.beatsPerBar);
@@ -312,7 +334,7 @@ function writeSong(song) {
 }
 
 // src/practice/library.ts
-var Library = class {
+var unnumbered = (title) => title.replace(/^(.*\S)\s+\(\d+\)$/su, "$1"), Library = class {
   store;
   instruments;
   builtIn;
@@ -347,16 +369,47 @@ var Library = class {
 ${id}`;
     return this.known.has(key2) || this.known.set(key2, readSong(id, this.instruments, 1 / 0).song ?? null), this.known.get(key2);
   }
-  /** Newest first. A version already kept (same song, same music) is replaced, not copied.
-   * False if it couldn't be saved for next time. */
+  /** Newest first. A song already kept (same instrument, title and music) moves to the top and is
+   * not copied. One with the title of a song kept but other music is kept beside it, numbered (see
+   * `plan`). False if it couldn't be saved for next time. */
   add(song) {
-    let id = writeSong(song), key2 = songKey(song), version = versionOf(song);
-    return this.builtIn.includes(id) ? { id, saved: !0 } : { id, saved: this.change(() => [id, ...this.saved.filter((s) => !this.is(s, key2, version))]) };
+    let id = this.place(this.saved, [song])[0].id;
+    if (this.builtIn.includes(id)) return { id, saved: !0 };
+    let saved = this.change(() => (id = this.place(this.saved, [song])[0].id, [id, ...this.saved.filter((s) => s !== id)]));
+    return { id, saved };
+  }
+  /** For each song, in order: the title it would be kept as, and whether it is kept already. A song
+   * kept already is one with the same instrument and music, under its title or a numbered one. A
+   * song whose title is taken by other music is never put in its place: it is numbered, "Jingle
+   * Bells (2)", then (3), the first number not yet used. Writes nothing. */
+  plan(songs) {
+    return this.place(this.saved, songs).map(({ title, already }) => ({ title, already }));
+  }
+  /** Keeps the songs not kept already, as `plan` says, first pasted first at the top, in one write.
+   * False if they couldn't be saved for next time. */
+  addMany(songs) {
+    return this.place(this.saved, songs).every((p) => p.already) ? !0 : this.change(() => [...this.place(this.saved, songs).filter((p) => !p.already).map((p) => p.id), ...this.saved]);
   }
   /** Removes every saved version of the song this one is a version of. */
   remove(id) {
     let s = this.get(id), key2 = s && songKey(s);
     return this.change(() => this.saved.filter((other) => other !== id && !(key2 && this.is(other, key2))));
+  }
+  /** Where each song goes among those kept: under its title or a numbered one, or onto the song
+   * already kept. Earlier songs in the list count as kept for later ones. */
+  place(saved, songs) {
+    let kept2 = [...saved, ...this.builtIn].flatMap((id) => {
+      let s = this.get(id);
+      return s ? [{ id, s }] : [];
+    });
+    return songs.map((song) => {
+      let base = unnumbered(song.title), family = songKey({ ...song, title: base }), version = versionOf(song), same = kept2.find((k) => songKey({ ...k.s, title: unnumbered(k.s.title) }) === family && versionOf(k.s) === version);
+      if (same) return { id: same.id, title: same.s.title, already: !0 };
+      let taken = new Set(kept2.map((k) => songKey(k.s))), title = song.title;
+      for (let n2 = 2; taken.has(songKey({ ...song, title })); n2++) title = `${[...base].slice(0, 80 - ` (${n2})`.length).join("").trimEnd()} (${n2})`;
+      let id = writeSong({ ...song, title });
+      return kept2.push({ id, s: { ...song, title } }), { id, title, already: !1 };
+    });
   }
   tune() {
     this.tuning = this.instruments.map((i) => i.strings.map((s) => s.hz).join()).join(";");
@@ -799,14 +852,19 @@ var Matcher = class {
     let next2 = this.next();
     return [...this.open].filter((i) => this.song.notes[i].start === next2).map((note) => (this.open.delete(note), { kind: "cannotTell", note }));
   }
+  /** The note shares its start with another note of the song. */
+  inChord(i) {
+    let start2 = this.song.notes[i].start;
+    return this.song.notes.some((n2, j) => j !== i && n2.start === start2) || void 0;
+  }
   pair(heard, near, late, again = []) {
     let byTime = near.sort((a, b) => Math.abs(late(a)) - Math.abs(late(b))), facts = [];
     for (let pitch of heard.pitches) {
       let off = (i) => (pitch - this.song.notes[i].pitch) * 100, note = byTime.find((i) => this.open.has(i) && Math.abs(off(i)) <= 60);
       if (note !== void 0) {
         this.open.delete(note);
-        let lateBy = late(note), leeway2 = this.side(note, lateBy);
-        facts.push({ kind: "played", note, centsOff: Math.round(off(note)), lateBy, ...leeway2 && { leeway: leeway2 } });
+        let lateBy = late(note), leeway2 = this.side(note, lateBy), chord = this.inChord(note);
+        facts.push({ kind: "played", note, centsOff: Math.round(off(note)), lateBy, ...leeway2 && { leeway: leeway2 }, ...chord && { chord } });
       } else again.some((i) => Math.abs(off(i)) <= 60) || facts.push({ kind: "wrong", near: byTime[0] ?? null, pitch });
     }
     return facts;
@@ -1009,7 +1067,11 @@ var WHY = { NotAllowedError: "microphoneBlocked", NotSupportedError: "noMicropho
   }
   endRound(now2) {
     if (this.round.mode === "keepsTime") {
-      let delay = this.parts.delay.learn(this.facts.flatMap((f) => f.kind === "played" ? [f.lateBy] : [])), facts = this.facts.map((f) => f.kind === "played" ? { ...f, lateBy: f.lateBy - delay } : f);
+      let delay = this.parts.delay.learn(this.facts.flatMap((f) => f.kind === "played" ? [f.lateBy] : [])), facts = this.facts.map((f) => {
+        if (f.kind !== "played") return f;
+        let lateBy = f.lateBy - delay, w = this.leeway[f.note];
+        return { ...f, lateBy, ...w && { leeway: lateBy < 0 ? w.early : w.late } };
+      });
       this.facts = [], this.take(facts);
     }
     let result = { round: this.round, facts: this.facts, score: this.parts.scorer.score(this.facts, this.song, this.round) };
@@ -1338,7 +1400,7 @@ var simpleScorer = {
     if (fact.kind === "missed") return { note: fact.note, good: 0, why: "missed" };
     if (fact.kind === "wrongChord") return { note: fact.note, good: 0, why: "wrongChord" };
     let off = Math.abs(fact.lateBy), onTime = fact.leeway?.full ?? 0.08, close = fact.leeway?.close ?? 0.15;
-    return round2.mode === "waits" || off <= onTime ? { note: fact.note, good: 1, why: "right" } : { note: fact.note, good: off <= close ? 0.7 : 0.4, why: fact.lateBy < 0 ? "early" : "late" };
+    return round2.mode === "waits" ? { note: fact.note, good: 1, why: "right" } : off <= onTime ? { note: fact.note, good: fact.chord ? 1 : 1 - 0.1 * off / onTime, why: "right" } : { note: fact.note, good: off <= close ? 0.7 : 0.4, why: fact.lateBy < 0 ? "early" : "late" };
   },
   score(facts, _song, round2) {
     let marks = facts.map((f) => simpleScorer.mark(f, round2)).filter((m) => m !== null && m.good !== null);
@@ -1348,9 +1410,47 @@ var simpleScorer = {
   }
 };
 
+// src/practice/show-timing.ts
+var showTimingFrom = (saved) => saved !== "off";
+
 // src/practice/views/timing-bands.ts
 function band(line2, perSecond, early, late) {
   return { x: line2 - late * perSecond, width: (early + late) * perSecond };
+}
+function bands(window2, line2, perSecond) {
+  let { early, late } = window2;
+  return {
+    right: band(line2, perSecond, early.full, late.full),
+    early: { x: line2 + early.full * perSecond, width: (early.close - early.full) * perSecond },
+    late: { x: line2 - late.close * perSecond, width: (late.close - late.full) * perSecond }
+  };
+}
+function bandLabels(r, widths, row, space = 4) {
+  let middle = (g) => g.x + g.width / 2, half = (k) => widths[k] / 2, right = Math.min(row.right - half("right"), Math.max(row.left + half("right"), middle(r.right))), over = (k, at) => r[k].width > 0 && at - half(k) < r[k].x + r[k].width && at + half(k) > r[k].x, early = Math.min(row.right - half("early"), Math.max(middle(r.early), right + half("right") + space + half("early"))), late = Math.max(row.left + half("late"), Math.min(middle(r.late), right - half("right") - space - half("late")));
+  return {
+    right,
+    early: early - half("early") >= right + half("right") + space - 1e-9 && over("early", early) ? early : null,
+    late: late + half("late") <= right - half("right") - space + 1e-9 && over("late", late) ? late : null
+  };
+}
+function stackBandLabels(r, widths, row, space = 4) {
+  let first = bandLabels(r, widths, row, space), half = (k) => widths[k] / 2, seen = (g) => ({ left: Math.max(g.x, row.left), right: Math.min(g.x + g.width, row.right) }), shows = (k) => r[k].width > 0 && seen(r[k]).right > seen(r[k]).left, fit = (k, at2) => Math.min(row.right - half(k), Math.max(row.left + half(k), at2)), centre = (k) => fit(k, (seen(r[k]).left + seen(r[k]).right) / 2), place = (k) => first[k] !== null ? { x: first[k], row: 0 } : shows(k) ? { x: centre(k), row: 1 } : null, at = { right: place("right"), early: place("early"), late: place("late") };
+  if (at.late?.row === 1 && at.early?.row === 1) {
+    let overlap = at.late.x + half("late") + space - (at.early.x - half("early"));
+    overlap > 0 && (at.late = { x: fit("late", at.late.x - overlap / 2), row: 1 }, at.early = { x: fit("early", at.early.x + overlap / 2), row: 1 });
+  }
+  return at;
+}
+
+// src/practice/views/spacing.ts
+function spacing(lengths, width, gap, line2, speed2) {
+  let sorted = [...lengths].sort((a, b) => a - b), shortest = sorted[0], typical = sorted[sorted.length >> 1], longest = sorted.at(-1), usual = Math.max(60, width / (width < 520 ? 5.5 : 8.5)), full = Math.max(usual, Math.min(usual * 6, (gap * 1.05 + 8) / shortest)), enough = Math.max(gap * 3 / typical, (width - line2 - gap) / longest), beat = Math.max(full, Math.min(full / speed2, enough));
+  return { beat, spread: beat / full };
+}
+var WORD_ROWS = 26;
+function lanes(room, strings) {
+  let plain = room / (strings + 0.5), fitted = plain * 0.4 >= WORD_ROWS ? plain : (room - WORD_ROWS) / (strings + 0.1), gap = Math.max(26, Math.min(66, fitted));
+  return { gap, top: Math.max(0, WORD_ROWS - gap * 0.4) };
 }
 
 // src/practice/views/chord-marks.ts
@@ -1386,13 +1486,18 @@ var tab_default = `/* Colours, type and glow come from shared/themes.ts, so noth
 .screen .play .buttons{padding-right:52px}
 @media(orientation:landscape){.screen .play:has(.board){grid-template:auto minmax(0,1fr)/minmax(0,1fr) auto;gap:8px 16px}.screen .play:has(.board) .board{grid-area:2/1/3/3}.screen .play:has(.board) .buttons{grid-area:1/2}.screen .play:has(.board) header{align-items:center;flex-wrap:nowrap}.screen .play:has(.board) h1{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.screen .speed{white-space:nowrap}}
 .screen .board{position:relative;display:grid;align-content:center;overflow:hidden}.screen .board svg{display:block;width:100%;font-family:var(--font)}
-.screen .string{stroke:var(--faint)}.screen .bar{stroke:var(--faint);stroke-width:2;opacity:.55}.screen .line{stroke:var(--play);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 var(--glow) var(--play))}.screen .name{fill:var(--soft)}
+.screen .string{stroke:var(--faint)}.screen .bar{stroke:var(--faint);stroke-width:2;opacity:.55}.screen .line{stroke:var(--play);stroke-width:5;stroke-linecap:round;filter:drop-shadow(0 0 var(--glow) var(--play))}.screen .name{fill:var(--tabInk)}
+.screen .tab.s1{fill:var(--string1)}.screen .tab.s2{fill:var(--string2)}.screen .tab.s3{fill:var(--string3)}.screen .tab.s4{fill:var(--string4)}.screen .tab.s5{fill:var(--string5)}.screen .tab.s6{fill:var(--string6)}
 .screen .note rect{fill:var(--note)}.screen .fret{font-weight:700;fill:var(--noteInk)}.screen .mark{font-weight:650;fill:var(--ink);stroke:var(--back);stroke-width:5;stroke-linejoin:round;paint-order:stroke}
 .screen .note.right rect{fill:var(--good);filter:drop-shadow(0 0 var(--glow) var(--good))}.screen .note.right .mark{fill:var(--good)}/* Green says it, and the word would run into the next note. */.screen .note.right[data-narrow] .mark{display:none}.screen .note.early rect,.screen .note.late rect{fill:var(--ink)}
 .screen .note.missed rect,.screen .note.notJudged rect{fill:var(--panel);stroke:var(--soft);stroke-dasharray:4 4}.screen .note.missed .fret,.screen .note.notJudged .fret{fill:var(--soft)}
 .screen .note.wrongChord rect{fill:var(--sharp)}.screen .note.wrongChord .mark{fill:var(--sharp)}
-/* Show timing: the due note's leeway, by strength rather than colour alone, so it reads in one-colour looks. */
-.screen .timing rect{fill:var(--good);stroke:var(--good);stroke-width:2}.screen .timing .close{fill-opacity:.3;stroke-dasharray:5 4}.screen .timing .full{fill-opacity:.55}
+/* Show timing: the due note's leeway, Right stronger than Early and Late, each in its own colour and
+   with its word. Each band is a unit-wide rectangle placed and stretched by tab-view.ts, so it slides from
+   one note's window to the next; its edges keep their width. */
+.screen .timing rect,.screen .timing text{transform-box:view-box;transform-origin:0 0;transition:transform .15s}.screen .timing rect{stroke-width:2;vector-effect:non-scaling-stroke;fill-opacity:.18}.screen .timing text{font-weight:600}
+.screen .timing .right{fill:var(--bandRight);stroke:var(--bandRight)}.screen .timing rect.right{fill-opacity:.25}.screen .timing .early{fill:var(--bandEarly);stroke:var(--bandEarly)}.screen .timing .late{fill:var(--bandLate);stroke:var(--bandLate)}
+.screen .timing.still rect,.screen .timing.still text{transition:none}@media(prefers-reduced-motion:reduce){.screen .timing rect,.screen .timing text{transition:none}}
 .screen .ghost rect{fill:none;stroke:var(--ink);stroke-width:2.5;stroke-dasharray:6 4}.screen .ghost-number rect{fill:var(--back)}.screen .ghost-number text{font-weight:700;fill:var(--ink)}
 .screen .help{position:absolute;right:0;bottom:0;display:flex;gap:10px;align-items:center}.screen .help button{background:var(--back)}.screen .help button[hidden]{display:none}.screen .heard{margin:0!important;padding:4px 14px;border-radius:var(--round);background:var(--panel);color:var(--ink);font-size:19px;font-weight:600}.screen .heard:empty{display:none}
 .screen .count{position:absolute;inset:0 auto 0 0;display:grid;place-items:center;font-weight:750;pointer-events:none;text-shadow:0 0 calc(var(--glow) * 3) var(--back),0 0 var(--glow) var(--back)}
@@ -1444,7 +1549,7 @@ function problemText(p, starting = !1) {
 }
 
 // src/practice/views/tab-view.ts
-var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, text2 = "") => {
+var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, TAB = 30, WORDS = 11, svg = (tag, set = {}, text2 = "") => {
   let e = document.createElementNS("http://www.w3.org/2000/svg", tag);
   for (let k in set) e.setAttribute(k, String(set[k]));
   return e.textContent = text2, e;
@@ -1469,6 +1574,8 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
   band = { top: 0, height: 0 };
   /** The notes whose mark is put in words: each single note, and one note of each chord (chord-marks.ts). */
   worded = [];
+  /** Words moved along their note to stay in view at the left edge, and their measured widths. */
+  held = /* @__PURE__ */ new Map();
   constructor(place, actions) {
     this.place = place, this.actions = actions;
     let style = make("style", "", tab_default);
@@ -1494,39 +1601,41 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
     }), this.move(s), this.words(s);
   }
   build(song) {
-    let board = make("div", "board"), lanes = svg("svg", { role: "img", "aria-label": "Notes moving along the strings" }), moving = svg("g"), ghost = svg("g", { class: "ghost" }), number = svg("g", { class: "ghost-number" }), timing = svg("g", { class: "timing" }), blocks = song.notes.map((n2) => {
+    let board = make("div", "board"), lanes2 = svg("svg", { role: "img", "aria-label": "Notes moving along the strings" }), moving = svg("g"), ghost = svg("g", { class: "ghost" }), number = svg("g", { class: "ghost-number" }), timing = svg("g", { class: "timing" }), blocks = song.notes.map((n2) => {
       let g = svg("g", { class: "note" });
       return g.append(svg("rect", { rx: 7 }), svg("text", { class: "fret", "text-anchor": "middle" }, String(n2.fret)), svg("text", { class: "mark" })), g;
     });
     moving.append(...blocks), this.worded = wordsShownOn(song.notes);
     let title = make("h1", "", song.title), tempo = make("p", "speed"), heard = make("p", "heard"), skip = button("Skip this note", () => this.actions.skip()), count3 = make("div", "count"), message = make("div", "message"), controls = make("div", "buttons");
-    message.setAttribute("role", "status"), heard.setAttribute("role", "status"), board.append(lanes, make("div", "help", heard, skip), count3, message), this.parts = { lanes, moving, ghost, number, timing, blocks, title, speed: tempo, heard, skip, board, count: count3, message, controls }, this.screen.replaceChildren(make("section", "play", make("header", "", title, tempo), board, controls)), this.said = "", this.width = this.height = 0, this.layOut();
+    message.setAttribute("role", "status"), heard.setAttribute("role", "status"), board.append(lanes2, make("div", "help", heard, skip), count3, message), this.parts = { lanes: lanes2, moving, ghost, number, timing, blocks, title, speed: tempo, heard, skip, board, count: count3, message, controls }, this.screen.replaceChildren(make("section", "play", make("header", "", title, tempo), board, controls)), this.said = "", this.width = this.height = 0, this.layOut();
   }
+  /** Room added above the strings, so two rows of band words fit over them. */
+  top = 0;
   y(string) {
-    return this.gap * (string - 0.1);
+    return this.top + this.gap * (string - 0.1);
   }
-  /** How long a beat is, and how many times that is the length at full speed. */
   spacing() {
-    let lengths = this.song.notes.map((n2) => n2.length).sort((a, b) => a - b), shortest = lengths[0], typical = lengths[lengths.length >> 1], longest = lengths.at(-1), usual = Math.max(60, this.width / (this.width < 520 ? 5.5 : 8.5)), full = Math.max(usual, Math.min(usual * 6, (this.gap * 1.05 + 8) / shortest)), enough = Math.max(this.gap * 3 / typical, (this.width - this.line - this.gap) / longest), beat = Math.max(full, Math.min(full / this.speed, enough));
-    return { beat, spread: beat / full };
+    return spacing(this.song.notes.map((n2) => n2.length), this.width, this.gap, this.line, this.speed);
   }
   get line() {
     return Math.max(76, this.width * 0.16);
   }
   /** Everything that depends on the size of the screen. */
   layOut() {
-    let song = this.song, { lanes, moving, ghost, blocks, board } = this.parts, width = board.clientWidth, room = board.clientHeight;
+    let song = this.song, { lanes: lanes2, moving, ghost, blocks, board } = this.parts, width = board.clientWidth, room = board.clientHeight;
     if (width === this.width && room === this.height) return;
-    this.width = width, this.height = room;
-    let gap = this.gap = Math.max(26, Math.min(66, room / (song.strings + 0.5))), { beat, spread } = this.spacing(), big = gap * 0.52, small = Math.max(12, Math.min(18, gap * 0.36));
+    this.width = width, this.height = room, { gap: this.gap, top: this.top } = lanes(room, song.strings);
+    let gap = this.gap, { beat, spread } = this.spacing(), big = gap * 0.52, small = Math.max(12, Math.min(18, gap * 0.36));
     this.beat = beat;
     let low = this.y(song.strings), height = low + gap * 0.55, top = this.y(1), names = NAMES[song.strings] ?? "";
-    lanes.setAttribute("viewBox", `0 0 ${width} ${height}`), lanes.setAttribute("height", String(height));
+    lanes2.setAttribute("viewBox", `0 0 ${width} ${height}`), lanes2.setAttribute("height", String(height));
     let still = Array.from({ length: song.strings }, (_, i) => [
-      svg("path", { class: "string", d: `M24 ${this.y(i + 1)}H${width}`, "stroke-width": 1.1 + i * 0.4 }),
-      svg("text", { class: "name", x: 2, y: this.y(i + 1) + 6, "font-size": 16 }, names[song.strings - 1 - i] ?? "")
+      svg("path", { class: "string", d: `M${TAB} ${this.y(i + 1)}H${width}`, "stroke-width": 1.1 + i * 0.4 }),
+      // Each string's name on its own tab, coloured by string (string 1 the thinnest).
+      svg("rect", { class: `tab s${i + 1}`, x: 0, y: this.y(i + 1) - Math.min(gap - 4, 30) / 2, width: TAB - 4, height: Math.min(gap - 4, 30), rx: 4 }),
+      svg("text", { class: "name", x: (TAB - 4) / 2, y: this.y(i + 1) + 6, "font-size": 16, "text-anchor": "middle" }, names[song.strings - 1 - i] ?? "")
     ]).flat(), clip = svg("clipPath", { id: "lanes" });
-    clip.append(svg("rect", { x: 24, y: 0, width, height }));
+    clip.append(svg("rect", { x: TAB, y: 0, width, height }));
     let clipped = svg("g", { "clip-path": "url(#lanes)" });
     clipped.append(moving), moving.querySelectorAll(".bar").forEach((b) => b.remove());
     for (let b = song.pickup; b <= song.length; b += song.beatsPerBar) moving.prepend(svg("path", { class: "bar", d: `M${b * beat - 4 * spread - 5} ${top}V${low}` }));
@@ -1535,13 +1644,15 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
         for (let k in to) e.setAttribute(k, String(to[k]));
       };
       g.toggleAttribute("data-narrow", wide < 60), set(rect, { x, y: y - gap * 0.4, width: wide, height: gap * 0.8 }), set(fret, { x: x + Math.min(wide / 2, gap * 0.42), y: y + big * 0.35, "font-size": big }), set(mark, { x: x + 2, y: y - gap * 0.46, "font-size": small });
-    }), this.band = { top: top - gap * 0.5, height: low - top + gap * 0.95 }, lanes.replaceChildren(clip, ...still, this.parts.timing, ghost, clipped, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }), this.parts.number);
-    let between = this.line - 24 - 6;
-    Object.assign(this.parts.count.style, { left: "24px", width: `${between}px`, fontSize: `${Math.round(Math.min(between * 0.9, room * 0.6))}px` });
+    }), this.held.clear(), this.band = { top: top - gap * 0.5, height: low - top + gap * 0.95 };
+    let timed = svg("g", { "clip-path": "url(#lanes)" });
+    timed.append(this.parts.timing), lanes2.replaceChildren(clip, ...still, timed, ghost, clipped, svg("path", { class: "line", d: `M${this.line} ${top - gap * 0.5}V${low + gap * 0.45}` }), this.parts.number);
+    let between = this.line - TAB - 6;
+    Object.assign(this.parts.count.style, { left: `${TAB}px`, width: `${between}px`, fontSize: `${Math.round(Math.min(between * 0.9, room * 0.6))}px` });
   }
   move(s) {
     let { moving, ghost, number, count: count3, heard, skip } = this.parts, song = this.song;
-    moving.setAttribute("transform", `translate(${this.line - s.position * this.beat} 0)`);
+    moving.setAttribute("transform", `translate(${this.line - s.position * this.beat} 0)`), this.holdWords(s);
     let next2 = s.marks.findIndex((m) => !m), due2 = next2 < 0 || s.screen !== "playing" ? [] : song.notes.filter((n2, i) => n2.start === song.notes[next2].start && !s.marks[i]), key2 = due2.map((n2) => `${n2.string}-${n2.fret}`).join() + this.width + this.gap;
     if (ghost.dataset.key !== key2) {
       ghost.dataset.key = key2;
@@ -1560,8 +1671,22 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
     let left = s.round.mode === "keepsTime" && s.position < s.startsAt && s.screen === "playing" && !s.problem ? String(Math.ceil(s.startsAt - s.position)) : "";
     count3.textContent !== left && (count3.textContent = left);
   }
-  /** With "Show timing", the due note's leeway as two bands around the line: full marks, then 0.7. The
-   * note scores best when its front edge reaches the line inside the strong band. */
+  /** A note passing the left edge keeps its word in view: the word moves along the note, up to its end. */
+  holdWords(s) {
+    let song = this.song, edge = TAB + 2 - (this.line - s.position * this.beat);
+    for (let [i, n2] of song.notes.entries()) {
+      let start2 = n2.start * this.beat, was = this.held.get(i);
+      if (!was && start2 + 2 >= edge) continue;
+      let g = this.parts.blocks[i], mark = g.lastElementChild, words = !!mark.textContent, end = start2 + Number(g.firstElementChild.getAttribute("width"));
+      if (!words || !was && end <= edge) continue;
+      let wide = was?.wide || mark.getComputedTextLength(), at = Math.max(start2 + 2, Math.min(edge, end - wide)), gone = at < edge;
+      at === start2 + 2 ? this.held.delete(i) : this.held.set(i, { wide, at }), at !== was?.at && (mark.setAttribute("x", String(at)), gone ? mark.setAttribute("visibility", "hidden") : mark.removeAttribute("visibility"));
+    }
+  }
+  /** With "Show timing", the due note's leeway as three bands around the line: Right (full marks) across
+   * it, Early right of it and Late left of it (0.7), each with its word above it. The note scores best
+   * when its front edge reaches the line inside Right. The bands are kept while they show, so from one
+   * note to the next they slide (tab.css); they appear and go at once. */
   timing(s, next2) {
     let { timing } = this.parts, song = this.song, w = s.leeway[next2], round2 = s.round, show = s.showTiming && round2.mode === "keepsTime" && s.screen === "playing" && !s.problem && next2 >= 0 && w, perSecond = show && round2.mode === "keepsTime" ? this.beat / (60 / song.tempo / round2.speed) : 0, key2 = show ? `${next2} ${perSecond} ${this.band.top} ${this.band.height}` : "";
     if (timing.dataset.key === key2) return;
@@ -1569,13 +1694,18 @@ var WAITING = 0.5, NAMES = { 6: "EADGBE", 4: "GCEA" }, svg = (tag, set = {}, tex
       timing.replaceChildren();
       return;
     }
-    let band2 = (kind, early, late) => svg("rect", {
-      class: kind,
-      ...band(this.line, perSecond, early, late),
-      y: this.band.top,
-      height: this.band.height
+    let KINDS = ["late", "right", "early"], fresh = !timing.firstChild;
+    timing.classList.toggle("still", fresh), fresh && timing.append(...KINDS.map((k) => svg("rect", { class: k, x: 0, width: 1 })), ...KINDS.map((k) => svg("text", { class: k, x: 0, "text-anchor": "middle" }, MARK[k])));
+    let regions = bands(w, this.line, perSecond), words = /* @__PURE__ */ new Map();
+    timing.querySelectorAll("text").forEach((t) => {
+      t.setAttribute("font-size", String(WORDS)), t.setAttribute("y", String(this.band.top - 4)), words.set(t.getAttribute("class"), t);
     });
-    timing.replaceChildren(band2("close", w.early.close, w.late.close), band2("full", w.early.full, w.late.full));
+    let wide = (k) => words.get(k).getComputedTextLength() || WORDS * 0.62 * MARK[k].length, at = stackBandLabels(regions, { right: wide("right"), early: wide("early"), late: wide("late") }, { left: TAB, right: this.width });
+    for (let k of KINDS) {
+      let r = timing.querySelector(`rect.${k}`), { x, width } = regions[k], word = words.get(k), place = at[k];
+      for (let [a, v] of [["y", this.band.top], ["height", this.band.height], ["data-x", x], ["data-width", width]]) r.setAttribute(a, String(v));
+      r.style.transform = `translate(${x}px,0) scaleX(${width})`, place === null ? word.setAttribute("display", "none") : word.removeAttribute("display"), place !== null && (word.style.transform = `translate(${place.x}px,${-place.row * (WORDS + 1)}px)`);
+    }
   }
   words(s) {
     let { title, speed: tempo, message, controls } = this.parts, state = JSON.stringify([s.screen, s.round, s.roundNumber, s.result, s.rest, s.paused, s.problem, s.listening]);
@@ -1702,13 +1832,13 @@ function startGame(place, { library: library2, openMicrophone: openMicrophone2, 
     }
   }, useRest();
   let showTiming = $("showTiming");
-  showTiming.checked = (() => {
+  showTiming.checked = showTimingFrom((() => {
     try {
-      return localStorage.getItem("showTiming") === "on";
+      return localStorage.getItem("showTiming");
     } catch {
-      return !1;
+      return null;
     }
-  })(), showTiming.onchange = () => {
+  })()), showTiming.onchange = () => {
     controller.setShowTiming(showTiming.checked);
     try {
       localStorage.setItem("showTiming", showTiming.checked ? "on" : "off");
@@ -1917,6 +2047,21 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
     accent: "#5fe08f",
     play: "#f2f5f8",
     focus: "#8fc7ff",
+    bandEarly: "#8870e0",
+    bandRight: "#00a0b0",
+    bandLate: "#c27bb4",
+    string1: "#1d2833",
+    string2: "#1d2833",
+    string3: "#1d2833",
+    string4: "#1d2833",
+    string5: "#1d2833",
+    string6: "#1d2833",
+    tabInk: "#aab5bf",
+    stateNew: "#1d2833",
+    stateOther: "#1d2833",
+    stateAlready: "#1d2833",
+    stateBroken: "#1d2833",
+    stateInk: "#f2f5f8",
     trim: "#7d8894",
     trim2: "#aab5bf",
     trim3: "#f5a94a",
@@ -1951,6 +2096,21 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
     accent: "#ffb35c",
     play: "#ffb35c",
     focus: "#8fc7ff",
+    bandEarly: "#8297cd",
+    bandRight: "#3fd0cf",
+    bandLate: "#b0609a",
+    string1: "#ffd84d",
+    string2: "#ff5f1a",
+    string3: "#b083b8",
+    string4: "#fecb96",
+    string5: "#f29ad8",
+    string6: "#8fb3e0",
+    tabInk: "#000000",
+    stateNew: "#ffa31a",
+    stateOther: "#ffb4a0",
+    stateAlready: "#9d95ff",
+    stateBroken: "#ff6600",
+    stateInk: "#000000",
     trim: "#b083b8",
     trim2: "#ff8f66",
     trim3: "#ff6600",
@@ -1985,6 +2145,21 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
     accent: "#ffa92b",
     play: "#ffa92b",
     focus: "#fff0d4",
+    bandEarly: "#c8902a",
+    bandRight: "#38b47e",
+    bandLate: "#d0705e",
+    string1: "#150f07",
+    string2: "#150f07",
+    string3: "#150f07",
+    string4: "#150f07",
+    string5: "#150f07",
+    string6: "#150f07",
+    tabInk: "#ffbe66",
+    stateNew: "#ffa92b",
+    stateOther: "#ffd28a",
+    stateAlready: "#c4832f",
+    stateBroken: "#ff7145",
+    stateInk: "#150f07",
     trim: "#c4832f",
     trim2: "#ffbe66",
     trim3: "#ffa51f",
@@ -2019,6 +2194,21 @@ var system = "system-ui,sans-serif", typewriter = 'ui-monospace,"SF Mono","Robot
     accent: "#45d5f7",
     play: "#45d5f7",
     focus: "#8fc7ff",
+    bandEarly: "#5580ff",
+    bandRight: "#c46bff",
+    bandLate: "#ff5ab4",
+    string1: "#5fd8f0",
+    string2: "#ffe14d",
+    string3: "#c0c0d8",
+    string4: "#ffc8a0",
+    string5: "#ff8fd0",
+    string6: "#a0e8c8",
+    tabInk: "#1d0d00",
+    stateNew: "#45d5f7",
+    stateOther: "#ffc8a0",
+    stateAlready: "#bda6ff",
+    stateBroken: "#ff6d7c",
+    stateInk: "#02060e",
     trim: "#5b93ab",
     trim2: "#8cc9e2",
     trim3: "#45d5f7",
@@ -3207,11 +3397,16 @@ function due(s) {
 
 // src/session/conditions.ts
 var CONDITIONS = {
-  linkHeld: (s) => s.link !== null,
+  linkHeld: (s) => s.links.length > 0,
+  manyLinks: (s) => s.links.length > 1,
   noHead: (s) => s.head === null,
-  linkBroken: (s) => s.link !== null && "problems" in s.link,
+  // Broken and other-instrument are questions about one link; several are listed together.
+  linkBroken: (s) => s.links.length === 1 && "problems" in s.links[0],
   // Instruments are compared without case, as everywhere in the session.
-  otherInstrument: (s) => s.link !== null && "song" in s.link && s.head !== null && s.link.song.instrument.toLowerCase() !== s.head.instrument.toLowerCase(),
+  otherInstrument: (s) => {
+    let [link, more] = s.links;
+    return !more && !!link && "song" in link && s.head !== null && link.song.instrument.toLowerCase() !== s.head.instrument.toLowerCase();
+  },
   checkDue: (s) => due(s)
 };
 
@@ -3219,7 +3414,7 @@ var CONDITIONS = {
 var ROUTES = {
   open: [{ if: "linkHeld", go: "linkArrived" }, { if: "noHead", go: "choose" }, { go: "home" }],
   toSong: [{ if: "checkDue", go: "checkFirst" }, { go: "song" }],
-  linkArrived: [{ if: "noHead", go: "choose" }, { if: "linkBroken", go: "linkProblem" }, { if: "otherInstrument", go: "warn" }, { go: "offer" }]
+  linkArrived: [{ if: "noHead", go: "choose" }, { if: "manyLinks", go: "many" }, { if: "linkBroken", go: "linkProblem" }, { if: "otherInstrument", go: "warn" }, { go: "offer" }]
 }, ANYWHERE = {
   link: { go: "linkArrived", do: ["holdLink"] }
 }, FLOW = {
@@ -3234,6 +3429,7 @@ var ROUTES = {
   linkProblem: { ok: { go: "home", do: ["dropLink"] } },
   warn: { anyway: { go: "offer" }, notNow: { go: "home", do: ["dropLink"] } },
   offer: { accept: { go: "toSong", do: ["saveLinkedSong"] }, decline: { go: "home", do: ["dropLink"] } },
+  many: { add: { go: "home", do: ["saveLinkedSongs"] }, cancel: { go: "home", do: ["dropLink"] } },
   checkFirst: { passed: { go: "song", do: ["recordCheck"] }, skip: { go: "song", do: ["recordSkip"] } },
   tuneOnly: { passed: { go: "home", do: ["recordCheck"] }, done: { go: "home" } },
   song: { left: { go: "home" } }
@@ -3262,7 +3458,7 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
   parts;
   publish;
   screen;
-  link = null;
+  links = [];
   /** The song to play next. */
   picked = null;
   notSaved = !1;
@@ -3338,20 +3534,23 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
         data.head && (memory2.setHead(data.head), data.tuning && memory2.offerLowG() && this.head()?.tunings?.includes(data.tuning) && memory2.setTuning(data.tuning), this.head() && this.tuner?.chooseHead(data.head, this.tuning()));
         break;
       case "holdLink":
-        this.link = this.parts.read(data.text ?? "");
+        this.links = this.parts.read(data.text ?? "");
         break;
       case "dropLink":
-        this.link = null;
+        this.links = [];
         break;
       case "pickSong":
         this.picked = data.song ?? null;
         break;
       case "saveLinkedSong":
-        if (this.link && "song" in this.link) {
-          let { id, saved } = this.parts.songs.add(this.link.song);
+        if (this.links[0] && "song" in this.links[0]) {
+          let { id, saved } = this.parts.songs.add(this.links[0].song);
           this.picked = id, this.notSaved = !saved;
         }
-        this.link = null;
+        this.links = [];
+        break;
+      case "saveLinkedSongs":
+        this.notSaved = !this.parts.songs.addMany(this.readable()), this.links = [];
         break;
       case "recordCheck":
         head && memory2.setChecked(this.record(head));
@@ -3419,11 +3618,24 @@ var CHECKS = ["checkFirst", "tuneOnly"], Controller3 = class {
   }
   state() {
     let { memory: memory2 } = this.parts;
-    return { head: this.head(), tuning: this.tuning(), link: this.link, checked: memory2.checked(), skipped: memory2.skipped(), checkAfter: memory2.checkAfter(), now: this.parts.now() };
+    return { head: this.head(), tuning: this.tuning(), links: this.links, checked: memory2.checked(), skipped: memory2.skipped(), checkAfter: memory2.checkAfter(), now: this.parts.now() };
+  }
+  /** The songs in the links held, leaving out those that can't be read. */
+  readable() {
+    return this.links.flatMap((l) => "song" in l ? [l.song] : []);
+  }
+  /** What adding each link held would do, as the songs on this device say. */
+  adding(head) {
+    let plan3 = this.parts.songs.plan(this.readable()), n2 = 0;
+    return this.links.map((l) => {
+      if (!("song" in l)) return { kind: "broken" };
+      let { title, already } = plan3[n2++], instrument = l.song.instrument;
+      return { kind: already ? "already" : "new", title, other: head && instrument.toLowerCase() !== head.instrument.toLowerCase() ? instrument : null, ...title !== l.song.title ? { from: l.song.title } : {} };
+    });
   }
   share() {
     let head = this.head(), { songs, carryOn } = songsFor(this.parts.songs.list(), head, this.parts.memory.lastSong());
-    this.publish({ screen: this.screen, heads: this.parts.heads, head, tuning: this.tuning(), offerLowG: this.parts.memory.offerLowG(), songs, carryOn, link: this.link, checkAfter: this.parts.memory.checkAfter(), notSaved: this.notSaved, tunerFailed: this.tunerFailed, previewing: this.previewing });
+    this.publish({ screen: this.screen, heads: this.parts.heads, head, tuning: this.tuning(), offerLowG: this.parts.memory.offerLowG(), songs, carryOn, link: this.links.length === 1 ? this.links[0] : null, adding: this.adding(head), checkAfter: this.parts.memory.checkAfter(), notSaved: this.notSaved, tunerFailed: this.tunerFailed, previewing: this.previewing });
   }
 };
 
@@ -3666,6 +3878,16 @@ function linkProblemText(p) {
 var otherInstrumentText = (song, playing) => `This song is for ${song.toLowerCase()}. You're playing ${playing.toLowerCase()}.`;
 function offerText({ instrument, notes, tempo, length, beatsPerBar, pickup }) {
   return `${instrument}, ${count(Math.round((length - pickup) / beatsPerBar), "bar")}, ${count(notes.length, "note")}, ${tempo} beats a minute`;
+}
+function manyText(adding) {
+  let n2 = adding.filter((a) => a.kind === "new").length, songs = count(n2, "song");
+  return n2 ? { question: `Add ${songs}?`, add: `Add ${songs}` } : { question: "Nothing new to add", add: null };
+}
+function addingRow(a, i) {
+  let number = String(i + 1);
+  if (a.kind === "broken") return { number, state: "Can't read", title: "Couldn't read this link", detail: "", tone: "broken" };
+  let detail = [a.other && `For ${a.other.toLowerCase()}`, a.from !== void 0 && `Saved as ${a.title}`].filter(Boolean).join(" \xB7 ");
+  return { number, state: a.kind === "new" ? "New" : "Already added", title: a.from ?? a.title, detail, tone: a.kind === "already" ? "already" : a.other ? "other" : "new" };
 }
 var listenName = (title, listening) => `${listening ? "Stop listening to" : "Listen to"} ${title}`, FRACTIONS = [[1, 4], [1, 2], [3, 4]];
 function speedText(speed2) {
@@ -3935,6 +4157,16 @@ var session_default = `/* Colours, type and glow come from shared/themes.ts, so 
   .session .carry-on .title{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden}
   .session .add{flex:none}
 }
+/* Several links pasted at once: the list scrolls between the question and the buttons, which stay on screen. */
+.session.many{height:calc(100dvh - 24px);display:flex;flex-direction:column}
+.session .adding{flex:0 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;list-style:none;margin:12px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.session .adding li{flex:none;display:grid;grid-template-columns:76px minmax(0,1fr);gap:6px;overflow-wrap:anywhere}
+.session .adding .cap{display:grid;place-content:center;justify-items:center;padding:8px 4px;border-radius:var(--pressRound) 0 0 var(--pressRound);background:var(--state);color:var(--stateInk);text-align:center;line-height:1.1}
+.session .adding .cap b{font-size:24px}.session .adding .cap span{font-size:13px;font-weight:600}
+.session .adding .panel{display:grid;align-content:center;gap:2px;padding:10px 16px;border-radius:0 var(--round) var(--round) 0;background:color-mix(in srgb,var(--state) 14%,var(--panel))}
+.session .adding .panel b{font-size:21px;line-height:1.2}.session .adding .panel span{font-size:17px;color:var(--soft)}
+.session .adding .new{--state:var(--stateNew)}.session .adding .other{--state:var(--stateOther)}.session .adding .already{--state:var(--stateAlready)}.session .adding .broken{--state:var(--stateBroken)}
+.session.many .buttons{flex:none}
 /* Upright, the name has the first line to itself: Change and Tune go under it, at either end. */
 @media(orientation:portrait){.session .home-top h1{flex:1 1 calc(100% - 60px)}}
 /* On a big screen, Carry on is bigger too. */
@@ -3986,7 +4218,7 @@ var PlainView = class {
     let keep = (document.activeElement instanceof HTMLElement && this.screen.contains(document.activeElement) ? document.activeElement : null)?.dataset.keep, typed = this.screen.querySelector('[data-keep="add-link"]');
     this.screen.replaceChildren(...this.draw(s).filter((c) => c !== null && c !== !1));
     let box = this.screen.querySelector('[data-keep="add-link"]');
-    typed?.value && box && (box.value = typed.value, box.dispatchEvent(new Event("input")), box.setSelectionRange(typed.selectionStart, typed.selectionEnd)), keep && this.screen.querySelector(`[data-keep="${CSS.escape(keep)}"]`)?.focus({ preventScroll: !0 }), this.screen.hidden = s.screen === "song", this.screen.classList.toggle("choose", s.screen === "choose"), this.screen.classList.toggle("home", s.screen === "home"), this.settle?.();
+    typed?.value && box && (box.value = typed.value, box.dispatchEvent(new Event("input")), box.setSelectionRange(typed.selectionStart, typed.selectionEnd)), keep && this.screen.querySelector(`[data-keep="${CSS.escape(keep)}"]`)?.focus({ preventScroll: !0 }), this.screen.hidden = s.screen === "song", this.screen.classList.toggle("choose", s.screen === "choose"), this.screen.classList.toggle("home", s.screen === "home"), this.screen.classList.toggle("many", s.screen === "many"), this.settle?.();
   }
   button(text2, event, cls = "", ...more) {
     let b = make2("button", cls, text2, ...more);
@@ -4056,12 +4288,26 @@ var PlainView = class {
           make2("p", "big", otherInstrumentText(song?.instrument ?? "", s.head?.instrument ?? "")),
           make2("div", "buttons", this.button("Play it anyway", go("anyway"), "main"), this.button("Not now", go("notNow")))
         ];
+      // The title it will be kept as, numbered if another song has it.
       case "offer":
         return song ? [
-          this.top(song.title),
+          this.top(s.adding[0]?.kind === "new" || s.adding[0]?.kind === "already" ? s.adding[0].title : song.title),
           make2("p", "big", offerText(song)),
           make2("div", "buttons", this.button("Save and play", go("accept"), "main"), this.button("Not now", go("decline")))
         ] : [];
+      // Several links pasted at once: one row each, in the order pasted. The list scrolls; the buttons stay.
+      case "many": {
+        let { question, add } = manyText(s.adding);
+        return [
+          this.top(question),
+          // Each row: a cap with its number and state, joined to a panel with the title and a detail.
+          make2("ul", "adding", ...s.adding.map((a, i) => {
+            let { number, state, title, detail, tone } = addingRow(a, i);
+            return make2("li", tone, make2("div", "cap", make2("b", "", number), make2("span", "", state)), make2("div", "panel", make2("b", "", title), detail && make2("span", "", detail)));
+          })),
+          make2("div", "buttons", add && this.button(add, go("add"), "main"), this.button(add ? "Cancel" : "Back to songs", go("cancel")))
+        ];
+      }
       // Only the frame: the page puts the tuner under it.
       case "checkFirst":
         return [this.top("Play each open string", this.button("Skip", go("skip"))), ...this.tunerFailed(s)];
@@ -4151,7 +4397,7 @@ session = new Controller3({
   tuner: loadTuner,
   preview,
   now: () => Date.now(),
-  read: (text2) => readLink(text2, instruments2)
+  read: (text2) => readLinks(text2, instruments2)
 }, guard((s) => {
   let tuned2 = tuningFor(tunedInstruments, s.head, s.tuning);
   tuned2 && library.setTuning(tuned2), sessionStage.show(s);
