@@ -44,6 +44,13 @@ CHECK BEFORE YOU ANSWER
 3. Frets are 0 to 24, and can be reached by one hand.
 4. There are no spaces or line breaks in the link.
 
+SEVERAL SONGS AT ONCE
+
+To give several songs, put each link on its own line, all in one code
+block. The person can copy the whole block and paste it into the game's
+"Add a song from a link" box: the game lists the songs and adds them all
+with one tap. Check each link on its own, as above.
+
 Keep it short: 2 to 8 bars is a good practice piece. Don't guess at a song you
 aren't sure of. Say so, and ask the person for the tab or the notes.
 
