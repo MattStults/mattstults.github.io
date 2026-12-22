@@ -36,10 +36,18 @@ their own lengths: 6-3:4+1-3:1 is a low note that rings for 4 beats and a high
 note that lasts 1. The next notes come after the SHORTEST length in the group,
 so here the next note comes 1 beat later, while the low note still rings.
 
+WHEN THE BEATS OR TEMPO CHANGE
+
+If the beats in a bar or the tempo change during the song, say so at the
+start of the bar where it happens, before its notes: beats:3 or tempo:90, or
+both, as in /beats:3,tempo:90,1-0:3/ . Each holds until the next change. The
+first bar uses beats= and tempo= from the start of the link.
+
 CHECK BEFORE YOU ANSWER
 
-1. Every bar adds up to exactly the number in beats. Fill gaps with rests,
-   including at the end of the last bar. In a chord, count the shortest length.
+1. Every bar adds up to exactly the number of beats that holds in that bar.
+   Fill gaps with rests, including at the end of the last bar. In a chord,
+   count the shortest length.
 2. No string is used twice in one chord.
 3. Frets are 0 to 24, and can be reached by one hand.
 4. There are no spaces or line breaks in the link.
