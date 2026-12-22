@@ -1,7 +1,11 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' 'sha256-tX1X6tEHUnXfkEcEOT9p1BnnW6WbDm6IHEw7VdSSvds='; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="robots" content="noindex"><meta name="theme-color" content="#000000"><title>Practice (alpha)</title><link rel="icon" href="icon-192.png" sizes="192x192"><link rel="apple-touch-icon" href="icon-192.png">
-<style>:root{color-scheme:dark}[hidden]{display:none!important}body::after{content:'';position:fixed;inset:0;pointer-events:none;background:var(--film)}*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:var(--texture,none),var(--back,#000000);color:var(--ink);font:17px/1.4 var(--font);padding:12px max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left))}
+<!-- The policy above: scripts of our own only. Older Safari doesn't know 'wasm-unsafe-eval', so 'unsafe-eval' is there for WebAssembly on an old iPad (test/csp.test.mjs). -->
+<script>/* The colour behind the look worn last, for before the page has loaded (shared/first-paint.ts keeps it). */
+try{const b=localStorage.getItem('lookBack');if(/^#[0-9a-f]{6}$/i.test(b)){document.documentElement.style.setProperty('--firstBack',b);document.querySelector('meta[name=theme-color]').content=b}}catch{}</script>
+<style>:root{color-scheme:dark}[hidden]{display:none!important}body::after{content:'';position:fixed;inset:0;pointer-events:none;background:var(--film)}*{box-sizing:border-box}body{margin:0;min-height:100dvh;background:var(--texture,none),var(--firstBack,var(--back,#000000));color:var(--ink);font:17px/1.4 var(--font);padding:12px max(16px,env(safe-area-inset-right)) 12px max(16px,env(safe-area-inset-left))}
 /* The check: the tuner's own view, filling what is left of the screen under the heading. */
 #app:has(>#check:not([hidden])){display:flex;flex-direction:column;height:calc(100dvh - 24px)}
 /* Upright, the Settings control sits bottom right (shared/settings-control.css): the check ends above its foot row, so no look draws over it. */
@@ -10,9 +14,9 @@
 </style></head><body><main id="app"></main>
 <button id="gear"><span>Settings</span></button>
 <dialog id="settings" class="full" aria-labelledby="settings-title"><form method="dialog"><h2 id="settings-title">Settings</h2>
-<div class="menus"><label><span>Look</span> <select id="look"></select></label><label><span>Speed</span> <select id="speed"></select></label><label><span>Between rounds</span> <select id="rest"></select></label><label><span>Check tuning after</span> <select id="checkAfter"></select></label><label><span>Chords (alpha)</span> <select id="chordStrictness"><option value="relaxed">Relaxed</option><option value="normal" selected>Normal</option><option value="picky">Picky</option></select></label></div>
+<div class="menus"><label><span>Look</span> <select id="look"></select></label><label><span>Speed</span> <select id="speed"></select></label><label><span>Between rounds</span> <select id="rest"></select></label><label><span>Check tuning after</span> <select id="checkAfter"></select></label><label><span>Chords (alpha)</span> <select id="chordStrictness"><option value="relaxed">Relaxed</option><option value="normal" selected>Normal</option><option value="picky">Picky</option></select></label><div id="addedLooks"></div></div>
 <div class="switches"><label class="switch"><input id="offerLowG" type="checkbox"><span>Offer Low G strings</span><span class="words" aria-hidden="true"><span class="off">Off</span><span class="on">On</span></span></label><label class="switch"><input id="showTiming" type="checkbox"><span>Show timing</span><span class="words" aria-hidden="true"><span class="off">Off</span><span class="on">On</span></span></label></div>
 <section id="testing" hidden><p>For testing</p><div><label><span>Screen</span> <select id="view"></select></label><label><span>Player</span> <select id="player"></select></label><label class="switch"><input id="sound" type="checkbox"><span>Player's sound</span><span class="words" aria-hidden="true"><span class="off">Off</span><span class="on">On</span></span></label></div><p id="timing"></p></section>
-<div class="end"><a href="licenses.txt" target="_blank" rel="noopener">Licenses</a><button>Done</button></div>
+<div class="end"><a href="licenses.txt" target="_blank" rel="noopener">Licenses</a><button>Done</button><button id="lookNo" type="button" hidden>Not now</button><button id="lookYes" type="button" hidden>Use it</button></div>
 <p class="privacy">Sound from the microphone stays on this device.</p></form></dialog>
-<script type="module" src="main-b1805c2046.js"></script></body></html>
+<script type="module" src="main-1eaed7378a.js"></script></body></html>

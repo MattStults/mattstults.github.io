@@ -1,10 +1,14 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval' 'unsafe-eval' 'sha256-tX1X6tEHUnXfkEcEOT9p1BnnW6WbDm6IHEw7VdSSvds='; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; manifest-src 'self'; base-uri 'none'; form-action 'self'">
 <meta name="theme-color" content="#000000"><title>Tuner (alpha)</title>
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<!-- The policy above: scripts of our own only. Older Safari doesn't know 'wasm-unsafe-eval', so 'unsafe-eval' is there for WebAssembly on an old iPad (test/csp.test.mjs). -->
+<script>/* The colour behind the look worn last, for before the page has loaded (shared/first-paint.ts keeps it). */
+try{const b=localStorage.getItem('lookBack');if(/^#[0-9a-f]{6}$/i.test(b)){document.documentElement.style.setProperty('--firstBack',b);document.querySelector('meta[name=theme-color]').content=b}}catch{}</script>
 <style>
 /* Colours, type, glow and corners come from src/shared/themes.ts. The one here is for before that has loaded. */
-:root{color-scheme:dark;background:var(--texture,none),var(--back,#000000)}
+:root{color-scheme:dark;background:var(--texture,none),var(--firstBack,var(--back,#000000))}
 body::after{content:'';position:fixed;inset:0;pointer-events:none;background:var(--film)}
 *{box-sizing:border-box}
 body{margin:0;min-height:100dvh;display:flex;flex-direction:column;align-items:center;color:var(--ink);font:16px var(--smallFont);padding:14px 12px}
@@ -39,4 +43,4 @@ button:focus-visible,select:focus-visible{outline:3px solid var(--focus);outline
 <dialog id="settings" aria-labelledby="settings-title"><form method="dialog"><h2 id="settings-title">Settings</h2>
 <label>Look <select id="look"></select></label><label hidden>G string <select id="tuning"></select></label><div><a href="licenses.txt">Licenses</a><button>Done</button></div></form></dialog>
 <details id="diagnostics" class="quiet" hidden><summary>Diagnostics</summary><button id="save">Save last 30 seconds of sound</button><pre id="raw"></pre><pre id="about"></pre></details>
-<script type="module" src="main-790328cd3e.js"></script></body></html>
+<script type="module" src="main-393dab7f2e.js"></script></body></html>
