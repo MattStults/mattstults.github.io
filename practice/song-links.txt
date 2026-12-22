@@ -1,7 +1,7 @@
 HOW TO WRITE A SONG LINK FOR THE PRACTICE GAME (version 1)
 
-These instructions are for an AI assistant. The person wants a short piece of
-guitar or ukulele music as a link. Reply with the finished link in a code block.
+These instructions are for an AI assistant. The person wants guitar or ukulele
+music as a link. Reply with the finished link in a code block.
 
 THE LINK
 
@@ -59,7 +59,10 @@ block. The person can copy the whole block and paste it into the game's
 "Add a song from a link" box: the game lists the songs and adds them all
 with one tap. Check each link on its own, as above.
 
-Keep it short: 2 to 8 bars is a good practice piece. Don't guess at a song you
+Write the whole song or a complete part of it, such as a verse or a chorus, and
+end where the music comes to rest, never in the middle of a phrase. A link can
+hold up to 999 notes. If the song is longer, or the person wants something short
+to practice, choose a part that sounds finished. Don't guess at a song you
 aren't sure of. Say so, and ask the person for the tab or the notes.
 
 EXAMPLES
