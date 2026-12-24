@@ -8,6 +8,7 @@
   {"name": "Low G", "strings": [
     {"name": "low G", "hz": 195.9977}, {"name": "C", "hz": 261.6256},
     {"name": "E", "hz": 329.6276}, {"name": "A", "hz": 440.0}]}],
+ "usualFrets": {"fewest": 12, "most": 15},
  "voice": {"kind": "string", "decay": 1.5, "bright": 0.25, "highFade": 1, "pick": 0.3, "level": 0.5, "body": [{"hz": 230, "db": 5}, {"hz": 460, "db": 3}]},
  "heads": [
   {"name": "Ukulele (2+2)", "body": "ukulele", "shape": "crown", "left": [0, 1], "right": [3, 2]},

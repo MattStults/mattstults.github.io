@@ -1,0 +1,489 @@
+HOW TO MAKE A LOOK FOR THE PRACTICE GAME (version 3)
+
+These instructions are for an AI assistant. The person wants a look for a
+children's guitar and ukulele practice game: its colours, corners, patterns
+and drawn art, as one JSON text. You need nothing but this page.
+
+THE LOOP
+
+1. Ask what they would like, if they haven't said. Then reply with the whole
+   look in one code block.
+2. They copy your answer, paste it into "Add a song or look from a link" on
+   the first screen of https://mattstults.github.io/practice/ and tap Add.
+   Words round the look do no harm.
+3. If it passes, the game shows itself in the look, with "Use it" and "Not now".
+4. If it is refused, they tap "Copy details" and paste those to you. Mend
+   everything listed, and write out the WHOLE look again, never only a part.
+   A look may be refused once or twice. Say so.
+
+RULES
+
+- JSON only: straight quotes, no comments, no comma before a closing bracket.
+- Every field shown in the example is needed. An unknown field is refused, so
+  spell as here (British: colour). Always write "version": 3.
+- name: 1 to 20 letters, digits and single spaces. Not Minimal, Console,
+  Terminal, Neon, Headstock or Text, nor close to one ("Neon 2").
+- A look is only data. No pictures, web addresses, fonts, sounds, animation or
+  words of its own.
+- It must be the person's own design, or use only art and names they have the
+  rights to. No characters, logos or brand names. If they ask for one, offer an
+  original design in a similar mood.
+- Outside theme.colours, a colour is always the name of one of theme.colours,
+  such as "string1", never #rrggbb.
+- Notes, right and wrong must stay easy to tell apart: the game checks.
+
+THE SMALLEST COMPLETE LOOK (it passes: begin from it)
+
+```json
+{"format":"look","version":3,"name":"Plain Evening",
+"tuner":{"view":"headstock"},
+"theme":{
+"colours":{
+"back":"#0f141c","panel":"#1d2833","shadow":"#000000",
+"ink":"#f2f5f8","soft":"#c4ced8","quiet":"#c4ced8","bright":"#ffffff","core":"#d0d6dc",
+"line":"#c9d1d9","faint":"#7d8894","edge":"#4a5a69",
+"note":"#f5a94a","sharp":"#ff8078","good":"#5fe08f","ask":"#a9b8ff",
+"noteInk":"#120900","goodInk":"#04150a","accent":"#5fe08f","play":"#f2f5f8","focus":"#8fc7ff",
+"bandEarly":"#a07ee6","bandRight":"#14b4c4","bandLate":"#d48ab0",
+"string1":"#1d2833","string2":"#1d2833","string3":"#1d2833","string4":"#1d2833","string5":"#1d2833","string6":"#1d2833","tabInk":"#c4ced8",
+"stateNew":"#1d2833","stateOther":"#1d2833","stateAlready":"#1d2833","stateBroken":"#1d2833","stateInk":"#f2f5f8",
+"trim":"#7d8894","trim2":"#dcd8c8","trim3":"#4a5a69","addYes":"#5fe08f","addNo":"#7d8894",
+"wash1":"#141a24","wash2":"#0b1016","gridColour":"#1a2230",
+"button1":"none","button2":"none","button3":"none","buttonInk":"#f2f5f8","buttonEdge":"#7d8894","buttonGlow":"none",
+"chipFill":"none","chipInk":"#f5a94a","chipEdge":"#f5a94a","title":"#f2f5f8","titleGlow":"none"},
+"font":"system","smallFont":"system","letters":"none","glow":0,"round":14,"pressRound":"pill","buttonRound":"pill",
+"texture":"none","film":"none","strip":"none"},
+"game":{"room":"none","tab":"box","frame":null},
+"addlist":{
+"rows":{"row":{"corner":"square","gap":0,"padding":0,"fill":"none","edge":"none","brackets":"none"},
+"cap":{"side":"first","width":76,"fill":"state","corner":"round","padding":8,"number":{"size":24,"brackets":"none"}},
+"panel":{"fill":"tint","corner":"round","padding":12},"tint":14,"warning":"none"},
+"buttons":{"kind":"page"}},
+"home":{},"settings":{},
+"controls":{"focus":{"colour":"focus","width":3,"offset":2,"shape":"ring"},
+"settings":{"kind":"outlined","edge":"edge","ink":"ink","gear":"ink"}}}
+```
+
+CHOOSING COLOURS THAT PASS
+
+Contrast is the web's (WCAG): 4.5 for words, 3 for lines. Distance is Delta E
+1976 in CIE Lab: 30 between colours that mean different things. Don't trust
+your eye or your memory for either; stay inside these ranges, which pass
+together almost always. Any hue will do. Ranges are hex,
+for each of red, green and blue: "up to 1c" means each is 00 to 1c.
+
+A dark look:
+- back, wash1, wash2, gridColour: up to 1c. shadow: #000000. bright: #ffffff.
+- panel: 10 to 2c. The four states: the same as panel.
+- string1 to string6: the same as panel; or these six in any order, for a
+  lively look: #5a2230 #5a4420 #24502e #1c4a56 #2a3a70 #50306a.
+- ink, title, play, buttonInk, stateInk: e8 to ff.
+- soft, quiet, core, line, tabInk, trim2: c4 to e8.
+- faint, addNo: 7c to a8. edge: 30 to 60.
+- trim, trim3 to trim11: 10 to 88. These are for art and patterns. Brighter
+  ones may pass where they are far from the four meanings.
+- For theme.edges, a blend of #2f8088 #7d5fb5 #b0508c, with panel up to 20 and
+  ask #8fc7ff.
+- noteInk, goodInk: as in the example.
+- The four meanings, one from each list:
+  note   #ffd23f #ffe066 #ffb84d #f5a94a #ff9f43
+  sharp  #ff8078 #ff7d7d
+  good   #5fe08f #3ddc97 #7ee787 #8be35a
+  ask    #a9b8ff #8ab4ff #8fc7ff
+- The three timing bands, one from each list:
+  bandEarly  #a07ee6 #b07cd8
+  bandRight  #14b4c4 #2fa9b8 #3aa6a6
+  bandLate   #d48ab0 #c58a9e #b98f7a
+- accent: the same as your note, good or ask. addYes: as good. focus: as ask.
+  chipInk and chipEdge: as note.
+
+A light look passes with these. The first line may be any pale tint; keep the
+others as they are, or darker:
+- back, wash1, wash2, gridColour: e6 to ff. panel: #ffffff.
+- ink, title, play, tabInk, stateInk, buttonInk: #1b1a24. bright: #000000.
+- soft: #1f1d28. quiet, trim2: #4a4858. core, line: #33313f.
+- faint, addNo, buttonEdge: #6a677c. edge: #d8d3c6.
+- note #7d3c00, sharp #98082c, good #004a1e, ask #1d3cb7, bandEarly #92309c,
+  bandRight #0b6678, bandLate #7a4a62. noteInk, goodInk: #ffffff.
+- accent, addYes: as good. focus: as ask. chipInk, chipEdge: as note.
+- The four states: #efe9dc. string1 to string6: the same; or these six in any
+  order: #ffc9c0 #ffe99a #bfeccd #b5dcfa #c9c4fa #f7c0e0.
+- trim, trim3 to trim11: b0 to f0.
+- In game, also: "regions":{"fill":{"sides":0.08,"right":0.14},"lines":{"width":2,
+  "dash":"none","strength":1},"fade":"none","light":"none","words":"spread"}
+
+Other string colours: all six the same, or each 15 from every other and 30 from
+the four meanings.
+
+WHAT EACH COLOUR IS FOR
+
+Write #rrggbb. Those marked N may be "none"; those marked T may be #rrggbbaa.
+A solid colour is one that is neither.
+Art and patterns may use only the decoration colours: trim, trim2, trim3,
+trim4 to trim11, edge, faint, line, soft, panel, core, accent, back, shadow,
+wash1, wash2, gridColour. Each one used must be 30 from note, sharp, good and
+ask, whatever its alpha. Dull and dark ones are; so are pale ones (c4 to e8)
+whose blue is no higher than their red or green, such as #dcd8c8. Pale blue,
+pale violet, accent and other bright ones seldom are.
+
+back | behind everything
+panel | boxes: song rows, cards, fields
+shadow | what dims the page behind a question
+ink | writing; also early and late notes
+soft | lesser writing
+quiet | small print
+bright | the brightest light, mixed into the tuner's writing
+core | the middle of a sounding note in the tuner
+line | main outlines
+faint | the strings, bar lines, plain buttons' edges
+edge | edges of boxes
+note | a note to play; the score; warnings; too low in the tuner
+sharp | wrong; too high in the tuner
+good | right; in tune; a switch that is on
+ask | something to check
+noteInk | writing on note, sharp, ask, accent, addYes, bandEarly, bandLate
+goodInk | writing on good and accent
+accent | the main button; the outlines of the "neon" tuner
+play | the line where notes are played
+focus | the keyboard's ring
+bandEarly | the timing region for early
+bandRight | the timing region for right
+bandLate | the timing region for late
+string1 to string6 | the boxes behind the strings' names, the thinnest first
+tabInk | the strings' names
+stateNew | in the list of pasted songs: new
+stateOther | for the other instrument
+stateAlready | kept already
+stateBroken | can't be read
+stateInk | writing on those four
+trim | decoration; bars of the "console" tuner, as trim2 and trim3
+trim2 | decoration; also a word in the tuner
+trim3 | decoration
+trim4 to trim11 | more decoration; each may be left out
+addYes | the Add button
+addNo | the Cancel button
+wash1 | for a texture's glow
+wash2 | for a texture's glow
+gridColour | for a texture's grid
+button1 | N. fill of the game's Pause button
+button2 | N. fill of Songs
+button3 | N. fill of Settings
+buttonInk | writing on those three, or on back where they are none
+buttonEdge | N. their edge
+buttonGlow | N T. their glow
+chipFill | N. fill of the small box with the round
+chipInk | its writing
+chipEdge | N. its edge
+title | big headings
+titleGlow | N T. their glow
+
+FIELDS
+
+Each line is: field | what is allowed | what it is. Words in quotes are the
+only words taken; "0 to 12" takes any number between. Sizes are px. Those
+marked * may be left out.
+
+theme.font | "system", "condensed", "typewriter" | the type
+theme.smallFont | "system", "condensed", "typewriter" | small print
+theme.letters | "none", "uppercase" | capitals everywhere
+theme.glow | 0 to 12 | how far bright things glow
+theme.round | 0 to 24 | corners of boxes
+theme.pressRound | "pill" or 0 to 24 | corners of things to press
+theme.buttonRound | "pill" or 0 to 24 | corners of the game's buttons
+theme.texture | "none", or a list of 1 or 2 layers | a pattern behind everything: [{"grid":{...}},{"glow":{...}}], either or both, the first on top
+theme.texture[].grid.every | 12 to 64 | between lines
+theme.texture[].grid.offsetX | -64 to 64, or "0%" to "100%" | where the first line down is
+theme.texture[].grid.offsetY | -64 to 64, or "0%" to "100%" | the first line across
+theme.texture[].grid.colour | a decoration colour | its lines
+theme.texture[].grid.alpha | 0 to 0.2 | how strong
+theme.texture[].glow.from | a decoration colour | the middle of a soft light; keep near back, as words stand on it
+theme.texture[].glow.to | a decoration colour | its edge and beyond
+theme.texture[].glow.size | two whole numbers, each 10 to 200 | * how far it reaches across and down, in %
+theme.film | "none", or {"lines":{...}} | fine lines over everything, words too: costs contrast
+theme.film.lines.every | 2 to 6 | between lines
+theme.film.lines.thick | 1, no other | how thick
+theme.film.lines.colour | a decoration colour | shadow is usual
+theme.film.lines.alpha | 0 to 0.3 | how strong
+theme.strip | "none", {"blocks":[...]} or {"blend":"NAME"} | a strip of colour under headings
+theme.strip.blocks | 1 to 8 of [share, colour], shares over 0, adding up to 100 | decoration colours, or "none" for a gap
+theme.strip.blend | a blend's name | one blend all across
+theme.blends | an object of up to 4 | * colours that run into one another, by names you make up
+theme.blends.NAME | a list of 2 to 9 stops | [percent, a decoration colour's name], from 0 to 100. Every colour between the stops must be 30 from the four meanings too: use dull or dark ones
+theme.edges | an object with one or both of the next two | * what a blend goes round; it needs contrast 3 on back and panel
+theme.edges.buttons | a blend's name | * outlined buttons
+theme.edges.boxes | a blend's name | * boxes on the first screen
+
+tuner.view | "headstock", "console", "terminal", "neon" | which drawing the tuner wears
+
+The tuner is a guitar's head and a gauge, painted in the look's own colours, type
+and texture. A look picks one of four drawings of it and adds no art there:
+"headstock" plain thin outlines, calm; "console" thick bars in trim, trim2 and
+trim3; "terminal" an old rounded screen with measuring marks; "neon" outlines
+glowing in accent (give theme.glow 6 or more). The string being tuned turns note
+when too low, sharp when too high, good when in tune. Words must be readable in
+all four, whichever is picked: the ranges above see to it.
+
+game.room | "none", "thin", "boxed" | room kept for art round the game. With art, use "boxed"
+game.tab | "box", "block", "pill", "bracket", "label" | the shape behind a string's name
+game.tabEdge | a decoration colour | * a line round it
+game.nextNote | "dashes", "corners" | * how the next note's place is marked
+game.nextPatch | 0.65 to 1 | * how solid the patch behind the next note's number is; 1 if left out. Under 1, notes passing behind it show
+game.frame | null, or a frame | the art: see ART
+game.stringLines | "plain", "tabColours" | * strings in faint, or each in its own string colour, which then needs contrast 3 on back
+game.buttonEdges | a list of three solid decoration colours | * the edges of the three buttons
+game.regions | an object with fill, lines, fade, light, words | * how the timing regions are drawn; all five needed
+game.regions.fill.sides | 0 to 0.4 | strength of early and late; 0.18 if left out
+game.regions.fill.right | 0.05 to 0.5 | of right, at least 0.05 more; 0.25 if left out
+game.regions.lines.width | 1 to 4 | the lines at their sides
+game.regions.lines.dash | "none", or two numbers, 4 to 40 and 2 to 12 | drawn, left out
+game.regions.lines.strength | 0.4 to 1 | keep 1 unless wider than 2
+game.regions.fade | "none", or an object with the next two | fading out at the ends
+game.regions.fade.top | 0 to 0.4 | share of the height
+game.regions.fade.bottom | 0 to 0.4 | share of the height
+game.regions.light | "none", or an object with the next three | a light in the middle
+game.regions.light.strength | 0.02 to 0.3 | how strong
+game.regions.light.across | 0.2 to 1 | share of the region
+game.regions.light.down | 0.2 to 1 | share of the region
+game.regions.words | "spread", "close" | each word over its region, or together
+game.playLine | an object with the next two | * the line where notes are played
+game.playLine.width | 4 to 8 | 5 if left out
+game.playLine.glow | "look" or 0 to 12 | "look" is as theme.glow
+game.barLines | an object with the next two | *
+game.barLines.width | 1 to 3 | at most half the play line's
+game.barLines.strength | 0.2 to 0.7
+game.noteRound | 0 to 12 | * corners of notes
+game.verdictRound | "pill" or 0 to 24 | * corners of the box that says Right or Late
+
+All of home may be left out. The first word is what is drawn then.
+home.letters | "none", "uppercase" | capitals
+home.number | "none", "plain", "brackets" | song rows' numbers
+home.buttons | "plain", "filled", "brackets", "cut" | "filled" writes buttonInk on their colours
+home.rows | "plain", "capped", "brackets", "cut" | song rows. "capped" asks much of colours: avoid it
+home.carryOn | "plain", "cut" | the Carry on card
+home.playSign | "disc", "hollow" | its sign
+home.linkBox | "plain", "brackets", "cut" | the paste box, and the thin frame round the songs; with the last two give home.linkEdge, or the box has no edge
+home.name | "plain", "brackets" | the name at the top
+home.room | "none", "indent" | "indent" keeps 35 px at the left for art in home.frame, which must then draw the cards' left edge
+home.change | a solid colour | the Change button
+home.tune | a solid colour | Tune
+home.add | a solid colour | Add
+home.row | a solid colour | the first song row's edge
+home.row2 to home.row5 | a solid colour | the next ones', then round again
+home.rowTitle | a solid colour | song names
+home.rowDetail | a solid colour | the line under them
+home.carryOnEdge | a solid colour
+home.carryOnTitle | a solid colour
+home.linkEdge | a solid colour | the edge of both
+home.linkLabel | a solid colour
+home.streak | a solid colour | the streak at the foot
+home.readouts | "plain", "open", "brackets", "cut" | the streak's outline; left out, as home.linkBox
+home.readoutLabel | "above", "border" | its label
+home.footStrip | "none", "strip" | the strip over the foot too
+home.strip | an object with the next two | in place of theme.strip
+home.strip.blocks | 1 to 12 of [share, colour or "none"] | decoration colours; the shares must add up to exactly 100
+home.strip.ends | "square", "round" | *
+home.nameSpacing | 0 to 4 | between the name's letters
+home.nameShort | 24 to 32 | its size on a phone on its side
+home.frame | a frame | art
+home.footFrame | a frame | art at the foot
+
+All of settings may be left out.
+settings.letters | "none", "uppercase"
+settings.onOff | "hidden", "shown" | switches say On or Off
+settings.rows | "plain", "capped" | "capped" writes buttonInk on button1, button2, button3, trim2 and trim3
+settings.frame | a frame | art
+
+"choose", beside "home", is the screen where an instrument is picked. All of it
+may be left out.
+choose.layout | "cards", "columns"
+choose.cards | "plain", "solid" | "solid" needs choose.card
+choose.room | "none", "bordered" | room for art in choose.frame
+choose.back | "plain", "filled" | "filled" needs choose.backFill
+choose.card | a solid colour, but no meaning, band or state | 30 from the meanings
+choose.card2 | a solid colour, but no meaning, band or state | the second card
+choose.pill | a solid colour, but no meaning, band or state
+choose.pill2 | a solid colour, but no meaning, band or state
+choose.cardInk | a solid colour | writing on solid cards
+choose.backFill | a solid colour
+choose.frame | a frame | art
+
+addlist.letters | "none", "uppercase" | *
+addlist.rows.row.corner | "square", or {"cut": 8} | a cut row needs an edge and no brackets
+addlist.rows.row.corner.cut | 4 to 24
+addlist.rows.row.gap | 0 to 12 | between cap and panel
+addlist.rows.row.padding | 0 to 12, or two of them
+addlist.rows.row.fill | "tint", "none" | the row or its panel must be "tint"
+addlist.rows.row.edge | "none", or an object with the next two
+addlist.rows.row.edge.mix | 10 to 100 | % of the state's colour
+addlist.rows.row.edge.width | 1 to 3
+addlist.rows.row.brackets | "none", or an object with the next two
+addlist.rows.row.brackets.size | 4 to 24
+addlist.rows.row.brackets.thick | 1 to 4
+addlist.rows.cap.side | "first", "last"
+addlist.rows.cap.width | "auto" or 44 to 160
+addlist.rows.cap.minWidth | 44 to 160 | *
+addlist.rows.cap.fill | "state", "none" | keep "state"
+addlist.rows.cap.corner | "round", "pressRound", or the number 0
+addlist.rows.cap.padding | 0 to 24, or a list of 2 or 4 of them
+addlist.rows.cap.number.size | 16 to 32
+addlist.rows.cap.number.brackets | "none", or an object with the next three
+addlist.rows.cap.number.brackets.size | 2 to 12
+addlist.rows.cap.number.brackets.thick | 1 to 4
+addlist.rows.cap.number.brackets.pad | 0 to 16
+addlist.rows.panel.fill | "tint", "none"
+addlist.rows.panel.corner | "round", or the number 0
+addlist.rows.panel.padding | 0 to 24, or two of them
+addlist.rows.tint | 5 to 49 | % of the state's colour in panel
+addlist.rows.warning | "none", "triangles", "sign"
+addlist.buttons.kind | "page", "filled", "brackets", "cut" | "page" has no more fields; "filled" height, padding, cancel; "brackets" size, thick, out, gap, inset, padding; "cut" size, edge, tint (up to 30, with addNo c4 to e8 in a dark look). All of its own, no others
+addlist.buttons.height | 44 to 96
+addlist.buttons.padding | 8 to 48
+addlist.buttons.cancel | "filled", "edged"
+addlist.buttons.size | 4 to 24
+addlist.buttons.thick | 1 to 4
+addlist.buttons.out | 0 to 12
+addlist.buttons.gap | 8 to 32
+addlist.buttons.inset | 0 to 16
+addlist.buttons.edge | 1 to 4
+addlist.buttons.tint | 5 to 49
+
+controls.focus.colour | a solid colour | the keyboard's ring
+controls.focus.width | 2 to 4
+controls.focus.offset | 0 to 4
+controls.focus.shape | "ring", "underline"
+controls.settings.kind | "filled", "brackets", "cut", "outlined" | the Settings button. "filled" has fill and no edge; the others edge and no fill
+controls.settings.fill | a solid colour
+controls.settings.edge | a solid colour
+controls.settings.ink | a solid colour | the word
+controls.settings.gear | a solid colour | the gear
+
+ART
+
+A frame is a small drawing that fits every screen, as its places are sums. The
+game lays its background over the art behind every word, button and card, so
+art shows only in the gaps. Draw for the gaps. A frame that passes in the
+example with "room":"boxed", drawing a line and a leaf over and under the board:
+
+```json
+{"paints":{"stem":{"stroke":"trim","width":2,"caps":"round"},"leaf":{"fill":"trim3"}},
+"defaults":{"elements":["path"],"fill":"none"},
+"values":{"over":"(header.bottom + board.y) / 2","under":"(board.bottom + footer.y) / 2","x":"board.x + 12","r":{"upright":5,"other":3}},
+"layers":[{"shapes":{"all":[
+{"path":"stem","d":[["M","x","over"],["H","board.right"]]},
+{"path":"stem","d":[["M","x","under"],["H","board.right"]],"when":["footer.y > board.bottom"]},
+{"path":"leaf","d":[["M","x","over"],["Q","x + r","over - r","x + 3 * r","over"],["Q","x + r","over + r","x","over"],["Z"]]}]}}]}
+```
+
+COUNT THE BRACKETS where a frame ends; it is the commonest slip. After the last
+shape's own } a frame ends ]}}]} and nothing more; then "game" or "home" goes on,
+or ends with one more }.
+
+paints, values and layers are needed. Name paints and values as you like:
+letters and digits, a small letter first.
+
+frame.paints.NAME.fill | a decoration colour, or "none" | *
+frame.paints.NAME.stroke | a decoration colour, or "none" | *
+frame.paints.NAME.width | over 0, up to 20 | * the line's
+frame.paints.NAME.alpha | 0 to 1 | *
+frame.paints.NAME.caps | "round", "butt", "square" | *
+frame.paints.NAME.dash | up to 8 numbers, each 0 or 0.5 to 100 | *
+frame.paints.NAME.blend | a blend's name | * in place of stroke, and no stroke in defaults
+frame.paints.NAME.from | two sums, [x, y] | with blend: where it starts
+frame.paints.NAME.to | two sums, [x, y] | and ends
+frame.defaults | an object: elements needed | * for paints that don't say. With none, a paint with no fill is filled BLACK
+frame.defaults.elements | a list of "path", "rect", "circle" | "path" is path, elbow, grid, ticks; "rect" rect, bar; "circle" dot
+frame.defaults.fill | a decoration colour, or "none" | *
+frame.defaults.stroke | a decoration colour, or "none" | *
+frame.defaults.caps | "round", "butt", "square" | *
+frame.values.NAME.upright | a sum | a value may be two sums, for a screen as high as wide or higher
+frame.values.NAME.other | a sum | and for any other
+frame.layers[].class | a name | only for a glowing layer, and needed there: small letters, digits, -; not the name of a paint or another layer
+frame.layers[].glow | a decoration colour | * a glow as far as theme.glow. Only rect, path and dot, only as lines with "fill":"none"
+frame.layers[].shapes.all | a list of shapes | * on every screen
+frame.layers[].shapes.upright | a list of shapes | * only upright
+frame.layers[].shapes.other | a list of shapes | * only wider than high
+
+Shapes. The kind comes first and names its paint: {"dot":"leaf","x":10,"y":20,"r":3}
+rect: x, y, width, height; may have round (its corners), always (true or false)
+dot: x, y (its middle), r
+path: d, up to 40 steps: ["M",x,y] go to; ["L",x,y] line to; ["H",x] across to;
+  ["V",y] up or down to; ["Q",cx,cy,x,y] curve to, pulled towards cx,cy;
+  ["A",rx,ry,turn,large,sweep,x,y] arc to, as in SVG, large and sweep 0 or 1;
+  ["Z"] close. Capitals only.
+bar: a list of 1 to 12 [share, paint] in place of the paint; from, to, y, thick,
+  gap, gapFirst (true or false), roundEnd (true or false)
+elbow: x, top, bottom, arm (the leg's width), thick (the arm's), end (its right),
+  turn ("down": the arm at the bottom; "up": at the top); may have outer, inner
+grid: every (a number, 8 or more), alignX, alignY
+ticks: from, to, y, every (a number, 4 or more), short and long (each [px
+  above, px below], 0 to 40), longEvery (a whole number); may have until, cross
+Any shape may have "when": up to 4 comparisons with >= <= > <, all true for it
+to be drawn. Each side is a sum, and may use your values. There is no turning,
+copying or loop.
+
+Sums: numbers, names, + - * /, brackets, min(a, b), max(a, b), clamp(value,
+least, most), floor(a), ceil(a). Divide only by a number. At most 200
+characters, 8 brackets deep. A value may use only values written above it.
+x goes right, y down. A part has .x .y .width .height .right .bottom .middle
+(halfway DOWN; halfway across is board.x + board.width / 2).
+
+The parts and names of each frame:
+game.frame | header, board, lanes, footer | W, H, tabs
+home.frame | heading, carryOn, link, songs, foot | W, H
+home.footFrame | settings | W, H
+settings.frame | heading, menus, switches, end | W, H
+choose.frame | heading, deck, card1, card2, foot | W, H
+A part not on the screen is all 0: guard with "when":["carryOn.height > 0"].
+
+WHERE ART SHOWS. Anything drawn elsewhere passes, but nobody will see it.
+On the game (use "room":"boxed"), only narrow places, so draw small:
+- The left edge, x 0 to 26, all the way down, and to 60 beside header and
+  footer. The right edge: the 16 px after board.right.
+- Between header.bottom and board.y: 23 to 41 px high, across the board.
+- Upright, between board.bottom and footer.y: 22 px high. On its side footer is
+  at the top right: guard with "when":["footer.y > board.bottom"].
+- Never on the board: the strings fill it.
+W and H there are about 390 x 844 on a phone, 590 x 844 on a tablet, 844 x 390
+and 844 x 590 on their sides.
+On the first screen (home.frame), the one big place is below the songs, on a
+tablet: from songs.bottom to foot.y, all of W, some 200 to 300 high. Put the main drawing here, guarded
+with "when":["foot.y - songs.bottom > 150"]. On a phone the songs fill the
+screen; there and elsewhere only the 16 px at each side and 12 between parts show.
+The songs' frame is 5 px outside songs: begin at songs.bottom + 15 or lower.
+A look needs art in both frames: with none in home.frame it seems plain. This
+one, as home.frame, draws a hill with a round bush on it:
+
+```json
+{"paints":{"hill":{"fill":"trim3"},"bush":{"fill":"trim"}},
+"values":{"top":"foot.y - 120","r":26},
+"layers":[{"shapes":{"all":[
+{"path":"hill","d":[["M",0,"foot.y"],["Q","W / 2","top - 100","W","foot.y"],["Z"]],"when":["foot.y - songs.bottom > 150"]},
+{"dot":"bush","x":"W * 0.3","y":"top + 30","r":"r","when":["foot.y - songs.bottom > 150"]}]}}]}
+```
+
+Limits for one frame: 60 values; 100 shapes; 2 glowing layers with 12 shapes in
+them; a glowing dot's r 12; 2 grids; 12 paints with a blend. The whole look:
+32768 characters. Keep each place near its parts: add few parts together (use
+board.right, not board.x + board.width).
+
+IF IT IS REFUSED
+
+The details say which field, or which two colours and how far short they are.
+"35% note in bright" is 35% of note mixed with 65% of bright; "60% soft" and
+"14% ask over back" are soft and ask drawn that strongly. "the tuner, ..." may be
+about a drawing the look doesn't wear: mend it all the same.
+- "a is 3.9 against b, under 4.5": make a lighter, or b darker (in a light
+  look, the other way). Change the one named fewer times.
+- "a is too like b", or "a is 24 from b": move a to another hue, or make a
+  decoration duller and darker.
+- "unknown key" or "is missing": spelling, or a field in the wrong place.
+- "not JSON": the line and what is wrong there. "Already ended" means one closing
+  bracket too many, most often at the end of a frame: write that end afresh. "The text stops": your answer
+  was cut short. Use less art, or write it with fewer spaces.
+- Many at once usually have one cause: a colour outside the ranges above.
+- "name ... is too like a built-in look's": choose another name.
+
+A look passes if it can be read; only a person can say it is good. Ask them to
+look at the first screen, a song being played, and the tuner, held upright and
+on its side. In Settings, under "Added looks", they can copy a link to send the
+look to someone, or remove it. A changed look is a new look: remove the old one.
