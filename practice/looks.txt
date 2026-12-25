@@ -1,4 +1,4 @@
-HOW TO MAKE A LOOK FOR THE PRACTICE GAME (version 3)
+HOW TO MAKE A LOOK FOR THE PRACTICE GAME (version 4)
 
 These instructions are for an AI assistant. The person wants a look for a
 children's guitar and ukulele practice game: its colours, corners, patterns
@@ -20,7 +20,7 @@ RULES
 
 - JSON only: straight quotes, no comments, no comma before a closing bracket.
 - Every field shown in the example is needed. An unknown field is refused, so
-  spell as here (British: colour). Always write "version": 3.
+  spell as here (British: colour). Always write "version": 4.
 - name: 1 to 20 letters, digits and single spaces. Not Minimal, Console,
   Terminal, Neon, Headstock or Text, nor close to one ("Neon 2").
 - A look is only data. No pictures, web addresses, fonts, sounds, animation or
@@ -35,7 +35,7 @@ RULES
 THE SMALLEST COMPLETE LOOK (it passes: begin from it)
 
 ```json
-{"format":"look","version":3,"name":"Plain Evening",
+{"format":"look","version":4,"name":"Plain Evening",
 "tuner":{"view":"headstock"},
 "theme":{
 "colours":{
@@ -228,6 +228,7 @@ game.tab | "box", "block", "pill", "bracket", "label" | the shape behind a strin
 game.tabEdge | a decoration colour | * a line round it
 game.nextNote | "dashes", "corners" | * how the next note's place is marked
 game.nextPatch | 0.65 to 1 | * how solid the patch behind the next note's number is; 1 if left out. Under 1, notes passing behind it show
+game.changeSign | "ink", or a decoration colour | * the words and line where a song's beats or tempo change; ink if left out. Needs contrast 4.5 on back and 3 on the timing regions
 game.frame | null, or a frame | the art: see ART
 game.stringLines | "plain", "tabColours" | * strings in faint, or each in its own string colour, which then needs contrast 3 on back
 game.buttonEdges | a list of three solid decoration colours | * the edges of the three buttons
